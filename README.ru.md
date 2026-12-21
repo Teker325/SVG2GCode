@@ -8,7 +8,7 @@ English documentation: [README.md](README.md).
 
 ## Скачать
 
-Готовые сборки для Windows (x64) доступны на странице [Releases](https://github.com/Gobun66/SVG2GCode/releases/latest):
+Готовые сборки для Windows (x64) доступны на странице [Releases](https://github.com/Teker325/SVG2GCode/releases/latest):
 
 - **`SVG2GCode-1.0.2-portable-win64.zip`** *(рекомендуется)* — распакуйте архив и запустите `SVG2GCode.exe` (папка `_internal` должна лежать рядом). Быстрый запуск, работает даже из папок только для чтения.
 - **`SVG2GCode-1.0.2-win64.exe`** — один исполняемый файл (распаковывает библиотеки в `%TEMP%` при запуске и удаляет их при выходе).

@@ -8,7 +8,7 @@ Russian documentation: [README.ru.md](README.ru.md).
 
 ## Downloads
 
-Get the latest prebuilt Windows (x64) binaries from the [Releases](https://github.com/Gobun66/SVG2GCode/releases/latest) page:
+Get the latest prebuilt Windows (x64) binaries from the [Releases](https://github.com/Teker325/SVG2GCode/releases/latest) page:
 
 - **`SVG2GCode-1.0.2-portable-win64.zip`** *(recommended)* — unpack and run `SVG2GCode.exe` (keep `_internal` next to it). Fast startup; works from read-only folders.
 - **`SVG2GCode-1.0.2-win64.exe`** — single-file executable (unpacks runtime libraries to `%TEMP%` on launch and cleans up on exit).

@@ -55,10 +55,10 @@ jobs:
 
       - name: Download appimagetool
         run: |
-          mkdir -p build_linux
-          curl -fsSL -o build_linux/appimagetool-x86_64.AppImage \
+          mkdir -p build
+          curl -fsSL -o build/appimagetool-x86_64.AppImage \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x build_linux/appimagetool-x86_64.AppImage
+          chmod +x build/appimagetool-x86_64.AppImage
 
       - name: Build Linux portable tar.gz, .deb, and .AppImage
         run: |

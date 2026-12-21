@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import os
 import queue
+import sys
 import threading
 
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, ttk
 
-from PIL import ImageTk
+from PIL import Image, ImageTk
 
 from . import __version__, core
 from .dpi import enable_dpi_awareness
@@ -29,6 +30,20 @@ WARN = "#b45309"
 FONT = ("Segoe UI", 10)
 FONT_SMALL = ("Segoe UI", 9)
 FONT_BOLD = ("Segoe UI Semibold", 10)
+
+
+def _detect_font_family(root) -> str:
+    if sys.platform == "win32":
+        return "Segoe UI"
+    try:
+        avail = {f.lower(): f for f in tkfont.families(root)}
+        for cand in ("Noto Sans", "Ubuntu", "Inter", "Cantarell",
+                     "DejaVu Sans", "Liberation Sans", "FreeSans"):
+            if cand.lower() in avail:
+                return avail[cand.lower()]
+    except Exception:
+        pass
+    return "Sans"
 
 PAGE_PRESETS = {
     "Плоттер 203 × 282 мм": (203.0, 282.0),
@@ -61,6 +76,10 @@ class App:
                  initial_y_flip=None, initial_also_yflip=None):
         self.root = root
         self.root.title(f"SVG2GCode {__version__} — SVG в G-code для плоттера")
+        self._font_family = _detect_font_family(root)
+        self.font_reg = self._font(10)
+        self.font_small = self._font(9)
+        self.font_bold = self._font(10, bold=True)
 
         # Определяем коэффициент масштабирования Windows DPI (1.0 при 96 DPI, 1.25/1.5/2.0 на HiDPI)
         try:
@@ -123,6 +142,9 @@ class App:
         self.root.bind("<Control-KP_Subtract>", lambda e: self._zoom_by(1.0 / 1.25))
         self.root.bind("<Control-0>", lambda e: self._reset_zoom())
         self.root.bind_all("<MouseWheel>", self._on_mousewheel)
+        if sys.platform != "win32":
+            self.root.bind_all("<Button-4>", self._on_mousewheel)
+            self.root.bind_all("<Button-5>", self._on_mousewheel)
         self.root.after(50, self._poll)
         self._update_mode_ui()
         self._update_save_hint()
@@ -137,6 +159,11 @@ class App:
 
     def _px(self, value: float) -> int:
         return int(round(value * self.ui_scale))
+
+    def _font(self, size: int, bold: bool = False):
+        if sys.platform == "win32":
+            return ("Segoe UI Semibold" if bold else "Segoe UI", size)
+        return (self._font_family, size, "bold") if bold else (self._font_family, size)
 
     # ------------------------------------------------------------------ vars
 
@@ -194,17 +221,17 @@ class App:
             pass
         st.configure("TFrame", background=BG)
         st.configure("Card.TFrame", background=CARD)
-        st.configure("Card.TLabel", background=CARD, foreground=TEXT, font=FONT)
-        st.configure("Muted.TLabel", background=CARD, foreground=MUTED, font=FONT_SMALL)
-        st.configure("Card.TRadiobutton", background=CARD, foreground=TEXT, font=FONT)
+        st.configure("Card.TLabel", background=CARD, foreground=TEXT, font=self.font_reg)
+        st.configure("Muted.TLabel", background=CARD, foreground=MUTED, font=self.font_small)
+        st.configure("Card.TRadiobutton", background=CARD, foreground=TEXT, font=self.font_reg)
         st.map("Card.TRadiobutton", background=[("active", CARD)])
-        st.configure("Card.TCheckbutton", background=CARD, foreground=TEXT, font=FONT)
+        st.configure("Card.TCheckbutton", background=CARD, foreground=TEXT, font=self.font_reg)
         st.map("Card.TCheckbutton", background=[("active", CARD)])
         st.configure("Card.TButton", background="#e2e8f0", foreground=TEXT,
-                     font=FONT, padding=(self._px(10), self._px(6)), borderwidth=0)
+                     font=self.font_reg, padding=(self._px(10), self._px(6)), borderwidth=0)
         st.map("Card.TButton", background=[("active", "#cbd5e1")])
         st.configure("Accent.TButton", background=ACCENT, foreground="#ffffff",
-                     font=("Segoe UI Semibold", 11),
+                     font=self._font(11, bold=True),
                      padding=(self._px(12), self._px(10)), borderwidth=0)
         st.map("Accent.TButton",
                background=[("active", ACCENT_DARK), ("disabled", "#93c5fd")],
@@ -222,13 +249,13 @@ class App:
         header = tk.Frame(self.root, bg="#0f172a")
         header.pack(side="top", fill="x")
         tk.Label(header, text="SVG2GCode", bg="#0f172a", fg="#ffffff",
-                 font=("Segoe UI Semibold", 19)).pack(
+                 font=self._font(19, bold=True)).pack(
             side="left", padx=(self._px(22), self._px(12)), pady=self._px(10))
         tk.Label(header, text="SVG → G-code для плоттера с ручкой",
-                 bg="#0f172a", fg="#e2e8f0", font=("Segoe UI", 11)).pack(
+                 bg="#0f172a", fg="#e2e8f0", font=self._font(11)).pack(
             side="left", pady=self._px(14))
         tk.Label(header, text="A4  •  поворот 90°  •  масштаб без искажений",
-                 bg="#0f172a", fg="#94a3b8", font=("Segoe UI", 9)).pack(
+                 bg="#0f172a", fg="#94a3b8", font=self._font(9)).pack(
             side="right", padx=self._px(22), pady=self._px(14))
 
         # строка состояния (пакуем до основной области)
@@ -236,12 +263,12 @@ class App:
                           highlightbackground=BORDER, highlightthickness=1)
         status.pack(side="bottom", fill="x")
         self.lbl_status = tk.Label(status, text="Откройте SVG-файл, чтобы начать",
-                                   bg="#ffffff", fg=MUTED, font=FONT_SMALL, anchor="w")
+                                   bg="#ffffff", fg=MUTED, font=self.font_small, anchor="w")
         self.lbl_status.pack(side="left", padx=self._px(16), pady=self._px(7), fill="x", expand=True)
         self.progress = ttk.Progressbar(status, mode="indeterminate", length=self._px(150))
         self.progress.pack(side="right", padx=self._px(12), pady=self._px(7))
         tk.Label(status, text=f"v{__version__}", bg="#ffffff", fg="#94a3b8",
-                 font=FONT_SMALL).pack(side="right", padx=self._px(8), pady=self._px(7))
+                 font=self.font_small).pack(side="right", padx=self._px(8), pady=self._px(7))
 
         body = tk.Frame(self.root, bg=BG)
         body.pack(fill="both", expand=True)
@@ -260,7 +287,7 @@ class App:
         self.btn_save.pack(fill="x", padx=self._px(20), pady=(self._px(10), self._px(4)))
         self.btn_save.state(["disabled"])
         self.lbl_save_hint = tk.Label(
-            self.left_bottom, text="", bg=BG, fg=MUTED, font=FONT_SMALL,
+            self.left_bottom, text="", bg=BG, fg=MUTED, font=self.font_small,
             justify="left", anchor="w", wraplength=self._px(380))
         self.lbl_save_hint.pack(anchor="w", fill="x", padx=self._px(20), pady=(0, self._px(10)))
 
@@ -287,20 +314,20 @@ class App:
         card.pack(fill="both", expand=True)
         top = tk.Frame(card, bg=CARD)
         top.pack(fill="x", padx=self._px(14), pady=(self._px(10), self._px(6)))
-        tk.Label(top, text="Предпросмотр", bg=CARD, fg=TEXT, font=FONT_BOLD).pack(side="left")
+        tk.Label(top, text="Предпросмотр", bg=CARD, fg=TEXT, font=self.font_bold).pack(side="left")
         zoom_bar = tk.Frame(top, bg=CARD)
         zoom_bar.pack(side="left", padx=(self._px(14), 0))
         ttk.Button(zoom_bar, text="−", width=3, style="Card.TButton",
                    command=lambda: self._zoom_by(1.0 / 1.25)).pack(side="left")
         self.lbl_zoom = tk.Label(zoom_bar, text="100%", bg=CARD, fg=TEXT,
-                                 font=FONT_SMALL, width=6, anchor="center")
+                                 font=self.font_small, width=6, anchor="center")
         self.lbl_zoom.pack(side="left", padx=self._px(2))
         ttk.Button(zoom_bar, text="+", width=3, style="Card.TButton",
                    command=lambda: self._zoom_by(1.25)).pack(side="left")
         ttk.Button(zoom_bar, text="Вписать", style="Card.TButton",
                    command=self._reset_zoom).pack(side="left", padx=(self._px(6), 0))
         self.lbl_page_info = tk.Label(top, text="поле 203 × 282 мм", bg=CARD, fg=MUTED,
-                                      font=FONT_SMALL)
+                                      font=self.font_small)
         self.lbl_page_info.pack(side="right")
         wrap = tk.Frame(card, bg="#e2e8f0")
         wrap.pack(fill="both", expand=True, padx=self._px(12), pady=(0, self._px(8)))
@@ -318,9 +345,9 @@ class App:
         bottom = tk.Frame(card, bg=CARD)
         bottom.pack(fill="x", padx=self._px(14), pady=(0, self._px(10)))
         self.lbl_stats = tk.Label(bottom, text="Файл не выбран", bg=CARD, fg=TEXT,
-                                  font=FONT, justify="left", anchor="w")
+                                  font=self.font_reg, justify="left", anchor="w")
         self.lbl_stats.pack(fill="x", anchor="w")
-        self.lbl_warn = tk.Label(bottom, text="", bg=CARD, fg=WARN, font=FONT_SMALL,
+        self.lbl_warn = tk.Label(bottom, text="", bg=CARD, fg=WARN, font=self.font_small,
                                  justify="left", anchor="w", wraplength=self._px(760))
         self.lbl_warn.pack(fill="x", anchor="w", pady=(self._px(4), 0))
         bottom.bind("<Configure>", lambda e: self.lbl_warn.configure(
@@ -343,9 +370,9 @@ class App:
         f.pack(fill="x", pady=(self._px(8), 0), padx=(self._px(12), self._px(8)))
         hdr = tk.Frame(f, bg=CARD)
         hdr.pack(fill="x", padx=self._px(12), pady=(self._px(10), self._px(6)))
-        tk.Label(hdr, text=title, bg=CARD, fg=TEXT, font=FONT_BOLD).pack(side="left", anchor="w")
+        tk.Label(hdr, text=title, bg=CARD, fg=TEXT, font=self.font_bold).pack(side="left", anchor="w")
         if subtitle:
-            tk.Label(hdr, text=subtitle, bg=CARD, fg=MUTED, font=FONT_SMALL).pack(
+            tk.Label(hdr, text=subtitle, bg=CARD, fg=MUTED, font=self.font_small).pack(
                 side="left", padx=(self._px(6), 0), anchor="w")
         body = tk.Frame(f, bg=CARD)
         body.pack(fill="x", padx=self._px(12), pady=(0, self._px(10)))
@@ -359,7 +386,7 @@ class App:
         ttk.Button(row, text="Открыть SVG…", style="Card.TButton",
                    command=self.open_dialog).pack(side="left")
         self.lbl_file = tk.Label(row, text="файл не выбран", bg=CARD, fg=MUTED,
-                                 font=FONT_SMALL, anchor="w")
+                                 font=self.font_small, anchor="w")
         self.lbl_file.pack(side="left", padx=(self._px(10), 0), fill="x", expand=True)
 
         # 2. режим
@@ -371,31 +398,31 @@ class App:
             anchor="w", pady=(self._px(3), 0))
         self.lbl_mode_hint = tk.Label(
             b, text=MODE_HINTS["contour"], bg=CARD, fg=MUTED,
-            font=FONT_SMALL, justify="left", anchor="w", wraplength=self._px(370))
+            font=self.font_small, justify="left", anchor="w", wraplength=self._px(370))
         self.lbl_mode_hint.pack(anchor="w", fill="x", pady=(self._px(6), 0))
 
         # 3. размер и поворот
         b = self._card(left, "3 · Размер и поворот")
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x", pady=(0, self._px(5)))
-        tk.Label(r, text="Размер, мм", bg=CARD, fg=TEXT, font=FONT, width=13, anchor="w").pack(side="left")
+        tk.Label(r, text="Размер, мм", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
         ttk.Entry(r, textvariable=self.var_size, width=8).pack(side="left")
         ttk.Combobox(r, textvariable=self.var_size_mode, values=list(SIZE_MODES),
                      state="readonly", width=16, style="Card.TCombobox").pack(
             side="left", padx=(self._px(6), 0))
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x")
-        tk.Label(r, text="Поворот", bg=CARD, fg=TEXT, font=FONT, width=13, anchor="w").pack(side="left")
+        tk.Label(r, text="Поворот", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
         ttk.Combobox(r, textvariable=self.var_rotation, values=["0°", "90°", "180°", "270°"],
                      state="readonly", width=10, style="Card.TCombobox").pack(side="left")
-        tk.Label(r, text="по часовой", bg=CARD, fg=MUTED, font=FONT_SMALL).pack(
+        tk.Label(r, text="по часовой", bg=CARD, fg=MUTED, font=self.font_small).pack(
             side="left", padx=(self._px(8), 0))
 
         # 4. лист
         b = self._card(left, "4 · Поле / лист")
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x", pady=(0, self._px(5)))
-        tk.Label(r, text="Пресет", bg=CARD, fg=TEXT, font=FONT, width=13, anchor="w").pack(side="left")
+        tk.Label(r, text="Пресет", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
         self.cmb_preset = ttk.Combobox(r, textvariable=self.var_page_preset,
                                        values=list(PAGE_PRESETS), state="readonly",
                                        width=23, style="Card.TCombobox")
@@ -403,19 +430,19 @@ class App:
         self.cmb_preset.bind("<<ComboboxSelected>>", self._on_preset_selected)
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x")
-        tk.Label(r, text="Ширина, мм", bg=CARD, fg=TEXT, font=FONT, width=13, anchor="w").pack(side="left")
+        tk.Label(r, text="Ширина, мм", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
         self.ent_page_w = ttk.Entry(r, textvariable=self.var_page_w, width=8)
         self.ent_page_w.pack(side="left")
-        tk.Label(r, text="Высота, мм", bg=CARD, fg=TEXT, font=FONT, width=11, anchor="w").pack(
+        tk.Label(r, text="Высота, мм", bg=CARD, fg=TEXT, font=self.font_reg, width=11, anchor="w").pack(
             side="left", padx=(self._px(6), 0))
         self.ent_page_h = ttk.Entry(r, textvariable=self.var_page_h, width=8)
         self.ent_page_h.pack(side="left")
         tk.Label(b, text="Рисунок по центру; пропорции сохраняются автоматически.",
-                 bg=CARD, fg=MUTED, font=FONT_SMALL, justify="left", anchor="w",
+                 bg=CARD, fg=MUTED, font=self.font_small, justify="left", anchor="w",
                  wraplength=self._px(370)).pack(fill="x", pady=(self._px(5), 0))
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x", pady=(self._px(4), 0))
-        tk.Label(r, text="Ось Y", bg=CARD, fg=TEXT, font=FONT, width=13, anchor="w").pack(side="left")
+        tk.Label(r, text="Ось Y", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
         ttk.Combobox(r, textvariable=self.var_y_mode, values=list(Y_MODES),
                      state="readonly", width=27, style="Card.TCombobox").pack(side="left")
         ttk.Checkbutton(b, text="Сохранять копию со второй осью Y",
@@ -434,7 +461,7 @@ class App:
         ]
         for label, var, rr, cc in specs:
             pad_x = (0 if cc == 0 else self._px(16), 0)
-            tk.Label(grid, text=label, bg=CARD, fg=TEXT, font=FONT_SMALL).grid(
+            tk.Label(grid, text=label, bg=CARD, fg=TEXT, font=self.font_small).grid(
                 row=rr * 2, column=cc, sticky="w", padx=pad_x, pady=(0, self._px(2)))
             ttk.Entry(grid, textvariable=var, width=12).grid(
                 row=rr * 2 + 1, column=cc, sticky="w", padx=pad_x, pady=(0, self._px(6)))
@@ -443,19 +470,19 @@ class App:
         b = self._card(left, "6 · Качество и упрощение")
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x")
-        tk.Label(r, text="Упрощение, мм", bg=CARD, fg=TEXT, font=FONT, width=13, anchor="w").pack(side="left")
+        tk.Label(r, text="Упрощение, мм", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
         ttk.Entry(r, textvariable=self.var_eps, width=8).pack(side="left")
-        tk.Label(r, text="Мин. штрих, мм", bg=CARD, fg=TEXT, font=FONT, width=13, anchor="w").pack(
+        tk.Label(r, text="Мин. штрих, мм", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(
             side="left", padx=(self._px(6), 0))
         ttk.Entry(r, textvariable=self.var_min_len, width=7).pack(side="left")
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x", pady=(self._px(5), 0))
         self.lbl_raster = tk.Label(r, text="Растр осевых, px", bg=CARD, fg=TEXT,
-                                   font=FONT, width=13, anchor="w")
+                                   font=self.font_reg, width=13, anchor="w")
         self.lbl_raster.pack(side="left")
         self.ent_raster = ttk.Entry(r, textvariable=self.var_raster, width=8)
         self.ent_raster.pack(side="left")
-        tk.Label(r, text="длинная сторона", bg=CARD, fg=MUTED, font=FONT_SMALL).pack(
+        tk.Label(r, text="длинная сторона", bg=CARD, fg=MUTED, font=self.font_small).pack(
             side="left", padx=(self._px(8), 0))
 
         # небольшой нижний отступ под прокруткой
@@ -477,7 +504,14 @@ class App:
     # ------------------------------------------------------------------ events
 
     def _on_mousewheel(self, event):
-        if not event.delta:
+        delta = getattr(event, "delta", 0) or 0
+        if not delta:
+            num = getattr(event, "num", 0)
+            if num == 4:
+                delta = 120
+            elif num == 5:
+                delta = -120
+        if not delta:
             return
         # Не прокручиваем панель, если открыт и прокручивается выпадающий список Combobox
         w = event.widget
@@ -495,7 +529,7 @@ class App:
             if px <= event.x_root <= px + pw and py <= event.y_root <= py + ph:
                 if self.plan is None:
                     return
-                self._preview_wheel_accum += event.delta
+                self._preview_wheel_accum += delta
                 steps = int(self._preview_wheel_accum / 120.0)
                 if steps != 0:
                     self._preview_wheel_accum -= steps * 120.0
@@ -518,7 +552,7 @@ class App:
         if self.left_canvas.yview() == (0.0, 1.0):
             self._wheel_accum = 0.0
             return
-        self._wheel_accum += event.delta
+        self._wheel_accum += delta
         steps = int(self._wheel_accum / 120.0)
         if steps != 0:
             self._wheel_accum -= steps * 120.0
@@ -825,15 +859,15 @@ class App:
             if self.last_error:
                 self.preview.create_text(
                     w / 2, h / 2, text="⚠  " + self.last_error,
-                    fill=ERROR, font=("Segoe UI", 11),
+                    fill=ERROR, font=self._font(11),
                     width=max(self._px(200), min(self._px(560), w - self._px(60))),
                     justify="center")
             else:
                 self.preview.create_text(w / 2, h / 2 - self._px(14), text="Откройте SVG-файл",
-                                         fill=MUTED, font=("Segoe UI Semibold", 16))
+                                         fill=MUTED, font=self._font(16, bold=True))
                 self.preview.create_text(w / 2, h / 2 + self._px(20),
                                          text="Нажмите «Открыть SVG…» или нажмите Ctrl+O",
-                                         fill="#94a3b8", font=("Segoe UI", 10))
+                                         fill="#94a3b8", font=self._font(10))
                 self.lbl_stats.configure(text="Файл не выбран")
             return
         pad_px = self._px(28)
@@ -855,9 +889,10 @@ class App:
     # ------------------------------------------------------------------ файлы
 
     def open_dialog(self):
+        all_pat = "*.*" if sys.platform == "win32" else "*"
         path = filedialog.askopenfilename(
             title="Открыть SVG",
-            filetypes=[("SVG-файлы", "*.svg *.svgz *.SVG *.SVGZ"), ("Все файлы", "*.*")])
+            filetypes=[("SVG-файлы", "*.svg *.svgz *.SVG *.SVGZ"), ("Все файлы", all_pat)])
         if path:
             self.open_file(path)
 
@@ -888,10 +923,11 @@ class App:
         both = bool(self.var_both.get())
         src_dir = os.path.dirname(self.svg_path) if self.svg_path else os.getcwd()
         stem = os.path.splitext(os.path.basename(self.svg_path or "image.svg"))[0]
+        all_pat = "*.*" if sys.platform == "win32" else "*"
         path = filedialog.asksaveasfilename(
             title="Сохранить G-code", defaultextension=".gcode",
             initialdir=src_dir, initialfile=f"{stem}_gcode.gcode",
-            filetypes=[("G-code", "*.gcode"), ("Все файлы", "*.*")])
+            filetypes=[("G-code", "*.gcode"), ("Все файлы", all_pat)])
         if not path:
             return
         base, ext = os.path.splitext(path)
@@ -934,6 +970,9 @@ class App:
                 if aid:
                     self.root.after_cancel(aid)
             self.root.unbind_all("<MouseWheel>")
+            if sys.platform != "win32":
+                self.root.unbind_all("<Button-4>")
+                self.root.unbind_all("<Button-5>")
         except Exception:
             pass
         self.root.destroy()
@@ -943,13 +982,21 @@ def run_gui(initial_file=None, initial_cfg=None, initial_y_flip=None,
             initial_also_yflip=None):
     # обязательно до tk.Tk(): чёткий рендер шрифтов и контролов при 125/150/200%
     enable_dpi_awareness()
-    root = tk.Tk()
+    root = tk.Tk() if sys.platform == "win32" else tk.Tk(className="SVG2GCode")
     try:
-        import sys
         base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         ico = os.path.join(base, "assets", "app.ico")
-        if os.path.isfile(ico):
+        png = os.path.join(base, "assets", "app.png")
+        if sys.platform == "win32" and os.path.isfile(ico):
             root.iconbitmap(default=ico)
+        elif os.path.isfile(png):
+            icon_img = ImageTk.PhotoImage(Image.open(png))
+            root._app_icon = icon_img
+            root.iconphoto(True, icon_img)
+        elif os.path.isfile(ico):
+            icon_img = ImageTk.PhotoImage(Image.open(ico))
+            root._app_icon = icon_img
+            root.iconphoto(True, icon_img)
     except Exception:
         pass
     app = App(root, initial_file=initial_file, initial_cfg=initial_cfg,

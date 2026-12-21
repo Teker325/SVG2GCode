@@ -1,0 +1,108 @@
+name: Build Linux x64
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system build and test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y file binutils desktop-file-utils xvfb xauth fonts-dejavu-core tcl8.6 tk8.6 libxss1 libxft2 libfontconfig1 libxrender1 libxext6
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+          python -c "import tkinter, PIL.ImageTk, numpy; print('Tk:', tkinter.TkVersion, 'NumPy:', numpy.__version__)"
+
+      - name: Run unit and GUI tests on Linux (Xvfb)
+        run: |
+          python -m unittest discover -s tests -v
+          xvfb-run -a python - <<'PY'
+          import tkinter as tk
+          from svg2gcode_app import core, gui
+          root = tk.Tk(className="SVG2GCode")
+          app = gui.App(root)
+          root.update_idletasks()
+          cw = app.left_canvas.winfo_reqwidth()
+          card_req = max(w.winfo_reqwidth() + int(round(20 * app.ui_scale)) for w in app.left_inner.winfo_children())
+          print(f"Linux GUI font={app._font_family}, left_canvas={cw}px, max_card={card_req}px")
+          assert card_req <= cw, f"Card clipped on Linux: {card_req} > {cw}"
+          # Verify Linux X11 wheel zoom (<Button-4>) and preview ImageTk render
+          cfg = core.Config(size_mm=120)
+          app.plan = core.Plan([[(20.0, 20.0), (120.0, 180.0)]], cfg, core.compute_stats([[(20.0, 20.0), (120.0, 180.0)]], cfg), [], {})
+          app._redraw_canvas()
+          assert app.photo is not None
+          app._zoom_by(2.0, anchor_xy=(200, 200))
+          assert abs(app.preview_zoom - 2.0) < 1e-6
+          app._on_close()
+          print("Linux Xvfb GUI + ImageTk + zoom check OK")
+          PY
+
+      - name: Download appimagetool
+        run: |
+          mkdir -p build_linux
+          curl -fsSL -o build_linux/appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x build_linux/appimagetool-x86_64.AppImage
+
+      - name: Build Linux portable tar.gz, .deb, and .AppImage
+        run: |
+          chmod +x build-linux.sh run.sh
+          ./build-linux.sh
+
+      - name: Smoke-test built Linux packages (portable, AppImage, .deb, GUI)
+        run: |
+          cat > /tmp/smoke.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+            <path d="M10 50a40 40 0 0180 0 40 40 0 01-80 0z" fill="#000"/>
+            <circle cx="50" cy="50" r="20" fill="#fff"/>
+          </svg>
+          SVG
+          ./release_linux/SVG2GCode-linux-x64/SVG2GCode --version
+          ./release_linux/SVG2GCode-linux-x64/SVG2GCode --cli /tmp/smoke.svg --out /tmp/out_port.gcode --mode centerline --raster 600 --preview /tmp/prev.png --also-yflip
+          test -s /tmp/out_port.gcode && test -s /tmp/out_port_yflip.gcode && test -s /tmp/prev.png
+
+          APPIMAGE_EXTRACT_AND_RUN=1 ./SVG2GCode-*-x86_64.AppImage --version
+          APPIMAGE_EXTRACT_AND_RUN=1 ./SVG2GCode-*-x86_64.AppImage --cli /tmp/smoke.svg --out /tmp/out_appimg.gcode
+          test -s /tmp/out_appimg.gcode
+
+          sudo apt-get install -y ./installer/SVG2GCode-*-amd64.deb
+          desktop-file-validate /usr/share/applications/svg2gcode.desktop
+          svg2gcode --version
+          svg2gcode --cli /tmp/smoke.svg --out /tmp/out_deb.gcode
+          test -s /tmp/out_deb.gcode
+
+          # Launch installed GUI binary briefly under Xvfb to verify frozen _tkinter + PIL._tkinter_finder
+          xvfb-run -a bash -c '
+            svg2gcode /tmp/smoke.svg &
+            PID=$!
+            sleep 3
+            kill -0 "$PID"
+            kill "$PID" || true
+          '
+          echo "All Linux package smoke tests passed!"
+
+      - name: Upload Linux build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SVG2GCode-linux-x64
+          path: |
+            SVG2GCode-*-linux-x64.tar.gz
+            SVG2GCode-*-x86_64.AppImage
+            installer/SVG2GCode-*-amd64.deb
+          if-no-files-found: error

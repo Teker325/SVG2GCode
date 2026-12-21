@@ -1,6 +1,6 @@
 # SVG2GCode 1.0.2 — SVG → G-code для плоттера с ручкой
 
-Локальное Windows-приложение (**GUI + CLI** без консольного окна) для преобразования векторных файлов **SVG / SVGZ** в готовый **G-code** для перьевого плоттера (GRBL / Z-ось).
+Локальное десктопное приложение (**Windows и Linux**, **GUI + CLI**) для преобразования векторных файлов **SVG / SVGZ** в готовый **G-code** для перьевого плоттера (GRBL / Z-ось).
 
 ![Главное окно SVG2GCode](docs/screenshot.png)
 
@@ -8,10 +8,18 @@ English documentation: [README.md](README.md).
 
 ## Скачать
 
-Готовые сборки для Windows (x64) доступны на странице [Releases](https://github.com/Teker325/SVG2GCode/releases/latest):
+Готовые сборки доступны на странице [Releases](https://github.com/Teker325/SVG2GCode/releases/latest):
+
+### Windows (x64)
 
 - **`SVG2GCode-1.0.2-portable-win64.zip`** *(рекомендуется)* — распакуйте архив и запустите `SVG2GCode.exe` (папка `_internal` должна лежать рядом). Быстрый запуск, работает даже из папок только для чтения.
 - **`SVG2GCode-1.0.2-win64.exe`** — один исполняемый файл (распаковывает библиотеки в `%TEMP%` при запуске и удаляет их при выходе).
+
+### Linux (x86_64)
+
+- **`SVG2GCode-1.0.2-linux-x64.tar.gz`** — портативный архив для Linux; распакуйте и запустите `./run-svg2gcode.sh` (или `./SVG2GCode`).
+- **`SVG2GCode-1.0.2-x86_64.AppImage`** — однофайловый AppImage (`chmod +x SVG2GCode-1.0.2-x86_64.AppImage` и запуск).
+- **`SVG2GCode-1.0.2-amd64.deb`** — пакет для Debian / Ubuntu (`sudo apt install ./SVG2GCode-1.0.2-amd64.deb`; после установки доступен в меню приложений как **SVG2GCode** и в терминале командой `svg2gcode`).
 
 Python, .NET и Inkscape не требуются. Приложение работает полностью офлайн.
 
@@ -29,10 +37,10 @@ Python, .NET и Inkscape не требуются. Приложение рабо�
   - **Контур** — берёт векторные линии из SVG как есть.
   - **Осевые линии** — растеризует чёрно-белую трассировку, строит скелет Чжан-Суэня до полной сходимости и сшивает граф в непрерывные штрихи.
 - **Интерактивный предпросмотр с зумом и панорамированием:**
-  - Чёткий векторный масштаб от **50 % до 2000 %** (кнопки `− / % / + / Вписать`, колесо мыши к курсору, `Ctrl++` / `Ctrl+-` / `Ctrl+0`)
+  - Чёткий векторный масштаб от **50 % до 2000 %** (кнопки `− / % / + / Вписать`, колесо мыши к курсору в Windows и Linux X11/Wayland, `Ctrl++` / `Ctrl+-` / `Ctrl+0`)
   - Перетаскивание мышью, двойной клик для сброса к 100 %
   - Статистика: габарит, число штрихов и вершин, длина линии и переездов, оценка времени
-  - DPI-осознанный интерфейс (Per-Monitor v2) без обрезки при масштабе Windows 100–200 %
+  - HiDPI-интерфейс (Per-Monitor v2 на Windows, Xft-масштабирование на Linux)
 - **G-code и автопроверка:**
   - Пресеты поля (`203 × 282 мм`, `A4` книжная/альбомная или своё), масштаб без искажений, центрирование, поворот `0/90/180/270°`, упрощение RDP, фильтр мелких штрихов, жадная сортировка штрихов
   - Выгрузка в одной или сразу двух осях Y (`SVG: Y вниз` и `GRBL: Y вверх / _yflip.gcode`)
@@ -51,37 +59,52 @@ Python, .NET и Inkscape не требуются. Приложение рабо�
 | Растр осевых | 2200 px по длинной стороне |
 | Ось Y | SVG (сверху вниз) + автоматически Y-flip-копия |
 
-## CLI (тот же exe, без консольного окна)
+## CLI
+
+```bash
+# Linux (.deb / portable / AppImage)
+svg2gcode --cli рисунок.svg --out result.gcode --height 250 \
+  --page-w 203 --page-h 282 --preview preview.png --also-yflip
+```
 
 ```powershell
+# Windows (PowerShell)
 .\SVG2GCode.exe --cli рисунок.svg --out result.gcode --height 250 `
   --page-w 203 --page-h 282 --preview preview.png --also-yflip
 ```
 
 Ключи: `--mode contour|centerline`, `--size N --size-mode long|height|width`, `--height N`, `--width N`, `--rotation 0|90|180|270`, `--page-w`, `--page-h`, `--eps`, `--min-len`, `--raster`, `--feed-xy`, `--feed-z`, `--pen-down`, `--pen-up`, `--y-flip`, `--also-yflip`, `--preview preview.png`, `--log file.log`.
 
-Для синхронного ожидания завершения в PowerShell-скриптах используйте `Start-Process -Wait -PassThru`.
+На Windows для синхронного ожидания завершения в PowerShell-скриптах используйте `Start-Process -Wait -PassThru`; на Linux бинарник выполняется синхронно.
 
 ## Запуск из исходников и сборка
 
-Требования: **Python 3.12+** (с `tkinter`), `numpy`, `Pillow`.
+Требования: **Python 3.12+** (с `tkinter` / `python3-tk`), `numpy`, `Pillow`.
 
-```powershell
+```bash
 pip install -r requirements.txt
-python run.py
+python3 run.py        # или ./run.sh на Linux
 ```
 
 Тесты:
 
-```powershell
-python -m unittest discover -s tests -v
+```bash
+python3 -m unittest discover -s tests -v
 ```
 
-Сборка `exe` (нужен `pyinstaller`):
+Сборка пакетов (нужен `pyinstaller`):
 
 ```powershell
+# Windows (PowerShell)
 pip install -r requirements-build.txt
 .\build.ps1
+```
+
+```bash
+# Linux (x86_64: portable .tar.gz, .deb и .AppImage)
+pip install -r requirements-build.txt
+chmod +x build-linux.sh
+./build-linux.sh
 ```
 
 ## Лицензия

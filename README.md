@@ -1,6 +1,6 @@
 # SVG2GCode
 
-A lightweight offline Windows desktop application (**GUI + CLI**) that converts **SVG / SVGZ** vector drawings into clean, plotter-ready **G-code** for pen plotters (GRBL / servo-Z / stepper-Z).
+A lightweight offline desktop application (**Windows and Linux**, **GUI + CLI**) that converts **SVG / SVGZ** vector drawings into clean, plotter-ready **G-code** for pen plotters (GRBL / servo-Z / stepper-Z).
 
 ![SVG2GCode interface](docs/screenshot.png)
 
@@ -8,10 +8,18 @@ Russian documentation: [README.ru.md](README.ru.md).
 
 ## Downloads
 
-Get the latest prebuilt Windows (x64) binaries from the [Releases](https://github.com/Teker325/SVG2GCode/releases/latest) page:
+Get the latest prebuilt binaries from the [Releases](https://github.com/Teker325/SVG2GCode/releases/latest) page:
+
+### Windows (x64)
 
 - **`SVG2GCode-1.0.2-portable-win64.zip`** *(recommended)* — unpack and run `SVG2GCode.exe` (keep `_internal` next to it). Fast startup; works from read-only folders.
 - **`SVG2GCode-1.0.2-win64.exe`** — single-file executable (unpacks runtime libraries to `%TEMP%` on launch and cleans up on exit).
+
+### Linux (x86_64)
+
+- **`SVG2GCode-1.0.2-linux-x64.tar.gz`** — portable Linux archive; unpack and run `./run-svg2gcode.sh` (or `./SVG2GCode`).
+- **`SVG2GCode-1.0.2-x86_64.AppImage`** — single-file AppImage (`chmod +x SVG2GCode-1.0.2-x86_64.AppImage` and run).
+- **`SVG2GCode-1.0.2-amd64.deb`** — Debian / Ubuntu package (`sudo apt install ./SVG2GCode-1.0.2-amd64.deb`, then launch **SVG2GCode** from the desktop menu or run `svg2gcode` in a terminal).
 
 No Python, .NET, or Inkscape installation required. Works completely offline.
 
@@ -29,10 +37,10 @@ No Python, .NET, or Inkscape installation required. Works completely offline.
   - **Contour** — outputs vector paths directly from the SVG.
   - **Centerline** — rasterizes black-and-white traced artwork, runs Zhang-Suen thinning to full convergence, and stitches the 1-px skeleton graph into continuous strokes.
 - **Interactive preview with vector zoom & pan:**
-  - Crisp vector-rendered zoom from **50% to 2000%** (toolbar `− / % / + / Fit`, mouse wheel toward cursor, `Ctrl++` / `Ctrl+-` / `Ctrl+0`)
+  - Crisp vector-rendered zoom from **50% to 2000%** (toolbar `− / % / + / Fit`, mouse wheel toward cursor on Windows & Linux X11/Wayland, `Ctrl++` / `Ctrl+-` / `Ctrl+0`)
   - Drag to pan, double-click to reset view
   - Live stats: bounding box (mm), stroke & vertex counts, ink & travel distance, estimated XY+Z plot time
-  - Per-Monitor DPI v2 aware UI (crisp and unclipped at 100%, 125%, 150%, and 200% Windows scaling)
+  - HiDPI-aware UI (Per-Monitor DPI v2 on Windows, Xft scaling on Linux)
 - **Plotter-ready G-code & built-in validation:**
   - Configurable work area presets (`203 × 282 mm`, `A4` portrait/landscape, or custom), uniform scaling, centering, `0/90/180/270°` rotation, RDP simplification, minimum stroke filter, greedy nearest-endpoint stroke ordering
   - Dual Y-axis export: SVG top-down (`Y down`) and GRBL bottom-up (`Y up`, `_yflip.gcode`) in one click
@@ -41,9 +49,16 @@ No Python, .NET, or Inkscape installation required. Works completely offline.
 
 ## CLI Usage
 
-The same `SVG2GCode.exe` runs in headless CLI mode without opening a console window:
+The same binary runs in headless CLI mode on both Windows and Linux:
+
+```bash
+# Linux (.deb / portable / AppImage)
+svg2gcode --cli drawing.svg --out result.gcode --height 250 \
+  --page-w 203 --page-h 282 --preview preview.png --also-yflip
+```
 
 ```powershell
+# Windows (PowerShell)
 .\SVG2GCode.exe --cli drawing.svg --out result.gcode --height 250 `
   --page-w 203 --page-h 282 --preview preview.png --also-yflip
 ```
@@ -57,28 +72,36 @@ Useful flags:
 - `--feed-xy F --feed-z F --pen-down Z --pen-up Z`
 - `--y-flip`, `--also-yflip`, `--preview preview.png`, `--log run.log`
 
-> **Tip:** Since `SVG2GCode.exe` is a Windows GUI subsystem executable, use `Start-Process -Wait -PassThru` in PowerShell scripts when you need to wait for completion and read the exit code.
+> **Windows tip:** Since `SVG2GCode.exe` is a Windows GUI subsystem executable, use `Start-Process -Wait -PassThru` in PowerShell scripts when you need to wait for completion and read the exit code. On Linux, the binary executes synchronously as usual.
 
 ## Running from Source & Building
 
-Requirements: **Python 3.12+** (with `tkinter`), `numpy`, `Pillow`.
+Requirements: **Python 3.12+** (with `tkinter` / `python3-tk`), `numpy`, `Pillow`.
 
-```powershell
+```bash
 pip install -r requirements.txt
-python run.py
+python3 run.py        # or ./run.sh on Linux
 ```
 
 Run tests:
 
-```powershell
-python -m unittest discover -s tests -v
+```bash
+python3 -m unittest discover -s tests -v
 ```
 
-Build standalone & portable Windows executables (requires `pyinstaller`):
+Build executables (requires `pyinstaller`):
 
 ```powershell
+# Windows (PowerShell)
 pip install -r requirements-build.txt
 .\build.ps1
+```
+
+```bash
+# Linux (x86_64: portable .tar.gz, .deb, and .AppImage)
+pip install -r requirements-build.txt
+chmod +x build-linux.sh
+./build-linux.sh
 ```
 
 ## License

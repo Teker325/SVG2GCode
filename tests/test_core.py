@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from svg2gcode_app import core, geometry, pathparse, skeleton, skelvec
+from svg2gcode_app import core, geometry, pathparse, skeleton, skelvec, updater
 
 
 class PathParseTests(unittest.TestCase):
@@ -448,6 +448,63 @@ class CoreTests(unittest.TestCase):
         dark_out = int((np.asarray(im_out) < 100).sum())
         self.assertGreater(dark2, dark1)
         self.assertEqual(dark_out, 0)
+
+
+class UpdaterTests(unittest.TestCase):
+    def test_version_comparison(self):
+        self.assertEqual(updater.parse_version("v1.0.3"), (1, 0, 3))
+        self.assertEqual(updater.parse_version("1.2.10-beta"), (1, 2, 10))
+        self.assertTrue(updater.is_newer_version("v1.0.4", "1.0.3"))
+        self.assertTrue(updater.is_newer_version("1.0.10", "1.0.2"))
+        self.assertTrue(updater.is_newer_version("1.1", "1.0.9"))
+        self.assertFalse(updater.is_newer_version("1.0.3", "1.0.3"))
+        self.assertFalse(updater.is_newer_version("1.0.2", "1.0.3"))
+
+    def test_check_for_update_mocked_and_disabled(self):
+        from unittest import mock
+        import io
+        import json
+
+        old_env = os.environ.get("SVG2GCODE_NO_UPDATE_CHECK")
+        try:
+            os.environ["SVG2GCODE_NO_UPDATE_CHECK"] = "1"
+            res_off = updater.check_for_update("1.0.0")
+            self.assertFalse(res_off["update_available"])
+
+            os.environ.pop("SVG2GCODE_NO_UPDATE_CHECK", None)
+
+            fake_payload = json.dumps({
+                "tag_name": "v1.0.9",
+                "html_url": "https://github.com/Teker325/SVG2GCode/releases/tag/v1.0.9",
+            }).encode("utf-8")
+
+            class _Resp(io.BytesIO):
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    return False
+
+            with mock.patch("urllib.request.urlopen", return_value=_Resp(fake_payload)):
+                res = updater.check_for_update("1.0.3")
+                self.assertTrue(res["update_available"])
+                self.assertEqual(res["latest"], "1.0.9")
+                self.assertEqual(res["url"], "https://github.com/Teker325/SVG2GCode/releases/tag/v1.0.9")
+
+            # Небезопасный URL заменяется на официальный GitHub Releases
+            bad_url = json.dumps({"tag_name": "v2.0.0", "html_url": "https://evil.example/x"}).encode("utf-8")
+            with mock.patch("urllib.request.urlopen", return_value=_Resp(bad_url)):
+                res_bad = updater.check_for_update("1.0.3")
+                self.assertEqual(res_bad["url"], updater.GITHUB_RELEASES_URL)
+
+            # Ошибка сети молча возвращает update_available=False
+            with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):
+                res_err = updater.check_for_update("1.0.3")
+                self.assertFalse(res_err["update_available"])
+        finally:
+            if old_env is not None:
+                os.environ["SVG2GCODE_NO_UPDATE_CHECK"] = old_env
+            else:
+                os.environ.pop("SVG2GCODE_NO_UPDATE_CHECK", None)
 
 
 if __name__ == "__main__":

@@ -12,14 +12,14 @@ Get the latest prebuilt binaries from the [Releases](https://github.com/Teker325
 
 ### Windows (x64)
 
-- **`SVG2GCode-1.0.2-portable-win64.zip`** *(recommended)* — unpack and run `SVG2GCode.exe` (keep `_internal` next to it). Fast startup; works from read-only folders.
-- **`SVG2GCode-1.0.2-win64.exe`** — single-file executable (unpacks runtime libraries to `%TEMP%` on launch and cleans up on exit).
+- **`SVG2GCode-1.0.3-portable-win64.zip`** *(recommended)* — unpack and run `SVG2GCode.exe` (keep `_internal` next to it). Fast startup; works from read-only folders.
+- **`SVG2GCode-1.0.3-win64.exe`** — single-file executable (unpacks runtime libraries to `%TEMP%` on launch and cleans up on exit).
 
 ### Linux (x86_64)
 
-- **`SVG2GCode-1.0.2-linux-x64.tar.gz`** — portable Linux archive; unpack and run `./run-svg2gcode.sh` (or `./SVG2GCode`).
-- **`SVG2GCode-1.0.2-x86_64.AppImage`** — single-file AppImage (`chmod +x SVG2GCode-1.0.2-x86_64.AppImage` and run).
-- **`SVG2GCode-1.0.2-amd64.deb`** — Debian / Ubuntu package (`sudo apt install ./SVG2GCode-1.0.2-amd64.deb`, then launch **SVG2GCode** from the desktop menu or run `svg2gcode` in a terminal).
+- **`SVG2GCode-1.0.3-linux-x64.tar.gz`** — portable Linux archive; unpack and run `./run-svg2gcode.sh` (or `./SVG2GCode`).
+- **`SVG2GCode-1.0.3-x86_64.AppImage`** — single-file AppImage (`chmod +x SVG2GCode-1.0.3-x86_64.AppImage` and run).
+- **`SVG2GCode-1.0.3-amd64.deb`** — Debian / Ubuntu package (`sudo apt install ./SVG2GCode-1.0.3-amd64.deb`, then launch **SVG2GCode** from the desktop menu or run `svg2gcode` in a terminal).
 
 No Python, .NET, or Inkscape installation required. Works completely offline.
 
@@ -46,6 +46,7 @@ No Python, .NET, or Inkscape installation required. Works completely offline.
   - Dual Y-axis export: SVG top-down (`Y down`) and GRBL bottom-up (`Y up`, `_yflip.gcode`) in one click
   - Automatic validation of every exported file (`G21`, `G90`, pen-up/pen-down alternation, finite Z values, page bounds, no `-0.000`, `M2` ending)
   - Automatic cache invalidation when the open SVG file is edited on disk
+  - Subtle background check for new releases on GitHub (non-intrusive dismissible badge in the status bar; disable with `SVG2GCODE_NO_UPDATE_CHECK=1`)
 
 ## CLI Usage
 

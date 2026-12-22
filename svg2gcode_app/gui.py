@@ -6,13 +6,14 @@ import os
 import queue
 import sys
 import threading
+import webbrowser
 
 import tkinter as tk
 from tkinter import filedialog, font as tkfont, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import __version__, core
+from . import __version__, core, updater
 from .dpi import enable_dpi_awareness
 
 
@@ -119,6 +120,8 @@ class App:
         self.preview_pan = [0.0, 0.0]
         self._pan_drag = None
         self._last_base_ds = 1.0
+        self._update_check_id = None
+        self._update_url = updater.GITHUB_RELEASES_URL
 
         self._make_vars()
         if initial_cfg is not None:
@@ -146,6 +149,7 @@ class App:
             self.root.bind_all("<Button-4>", self._on_mousewheel)
             self.root.bind_all("<Button-5>", self._on_mousewheel)
         self.root.after(50, self._poll)
+        self._update_check_id = self.root.after(1200, self._start_update_check)
         self._update_mode_ui()
         self._update_save_hint()
         self._redraw_canvas()
@@ -259,16 +263,33 @@ class App:
             side="right", padx=self._px(22), pady=self._px(14))
 
         # строка состояния (пакуем до основной области)
-        status = tk.Frame(self.root, bg="#ffffff",
-                          highlightbackground=BORDER, highlightthickness=1)
-        status.pack(side="bottom", fill="x")
-        self.lbl_status = tk.Label(status, text="Откройте SVG-файл, чтобы начать",
+        self._status_bar = tk.Frame(self.root, bg="#ffffff",
+                                    highlightbackground=BORDER, highlightthickness=1)
+        self._status_bar.pack(side="bottom", fill="x")
+        self.lbl_status = tk.Label(self._status_bar, text="Откройте SVG-файл, чтобы начать",
                                    bg="#ffffff", fg=MUTED, font=self.font_small, anchor="w")
         self.lbl_status.pack(side="left", padx=self._px(16), pady=self._px(7), fill="x", expand=True)
-        self.progress = ttk.Progressbar(status, mode="indeterminate", length=self._px(150))
+        self.progress = ttk.Progressbar(self._status_bar, mode="indeterminate", length=self._px(150))
         self.progress.pack(side="right", padx=self._px(12), pady=self._px(7))
-        tk.Label(status, text=f"v{__version__}", bg="#ffffff", fg="#94a3b8",
-                 font=self.font_small).pack(side="right", padx=self._px(8), pady=self._px(7))
+        self.lbl_version = tk.Label(self._status_bar, text=f"v{__version__}", bg="#ffffff",
+                                    fg="#94a3b8", font=self.font_small)
+        self.lbl_version.pack(side="right", padx=self._px(8), pady=self._px(7))
+
+        # Незаметная плашка обновления в строке состояния (скрыта, пока не найдена новая версия)
+        self.update_badge = tk.Frame(self._status_bar, bg="#f1f5f9",
+                                     highlightbackground="#cbd5e1", highlightthickness=1)
+        self.lbl_update = tk.Label(self.update_badge, text="", bg="#f1f5f9", fg="#334155",
+                                   font=self.font_small, cursor="hand2")
+        self.lbl_update.pack(side="left", padx=(self._px(8), self._px(4)), pady=self._px(2))
+        self.lbl_update.bind("<Button-1>", lambda e: self._open_update_url())
+        self.lbl_update.bind("<Enter>", lambda e: self.lbl_update.configure(fg=ACCENT))
+        self.lbl_update.bind("<Leave>", lambda e: self.lbl_update.configure(fg="#334155"))
+        self.btn_update_close = tk.Label(self.update_badge, text="×", bg="#f1f5f9", fg="#94a3b8",
+                                         font=self.font_small, cursor="hand2")
+        self.btn_update_close.pack(side="left", padx=(0, self._px(6)), pady=self._px(2))
+        self.btn_update_close.bind("<Button-1>", lambda e: self._hide_update_badge())
+        self.btn_update_close.bind("<Enter>", lambda e: self.btn_update_close.configure(fg=TEXT))
+        self.btn_update_close.bind("<Leave>", lambda e: self.btn_update_close.configure(fg="#94a3b8"))
 
         body = tk.Frame(self.root, bg=BG)
         body.pack(fill="both", expand=True)
@@ -780,6 +801,37 @@ class App:
         except Exception as exc:
             self.q.put(("err", rev, None, exc))
 
+    def _start_update_check(self):
+        self._update_check_id = None
+
+        def _check():
+            info = updater.check_for_update(__version__)
+            if info.get("update_available"):
+                self.q.put(("update", 0, info, None))
+
+        threading.Thread(target=_check, daemon=True).start()
+
+    def _show_update_badge(self, info: dict):
+        latest = str(info.get("latest") or "").strip()
+        if not latest:
+            return
+        self._update_url = str(info.get("url") or updater.GITHUB_RELEASES_URL)
+        self.lbl_update.configure(text=f"Доступна v{latest} · Обновить на GitHub ↗")
+        if not self.update_badge.winfo_manager():
+            self.update_badge.pack(side="right", padx=(0, self._px(6)), pady=self._px(4))
+
+    def _hide_update_badge(self):
+        try:
+            self.update_badge.pack_forget()
+        except Exception:
+            pass
+
+    def _open_update_url(self):
+        try:
+            webbrowser.open(self._update_url)
+        except Exception:
+            pass
+
     def _poll(self):
         try:
             while True:
@@ -787,6 +839,9 @@ class App:
                     kind, rev, plan, err = self.q.get_nowait()
                 except queue.Empty:
                     break
+                if kind == "update":
+                    self._show_update_badge(plan)
+                    continue
                 self.worker_running = False
                 if rev == self.desired_rev and self.latest_cfg is not None:
                     if kind == "ok":
@@ -966,7 +1021,7 @@ class App:
 
     def _on_close(self):
         try:
-            for aid in (self.debounce_id, self.resize_id):
+            for aid in (self.debounce_id, self.resize_id, self._update_check_id):
                 if aid:
                     self.root.after_cancel(aid)
             self.root.unbind_all("<MouseWheel>")

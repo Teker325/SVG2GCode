@@ -9,6 +9,8 @@ on:
 jobs:
   linux:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -106,3 +108,17 @@ jobs:
             SVG2GCode-*-x86_64.AppImage
             installer/SVG2GCode-*-amd64.deb
           if-no-files-found: error
+
+      - name: Attach Linux packages to matching GitHub Release (if exists)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(python -c "from svg2gcode_app import __version__; print(__version__)")"
+          TAG="v${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "SVG2GCode-${VERSION}-linux-x64.tar.gz" \
+              "SVG2GCode-${VERSION}-x86_64.AppImage" \
+              "installer/SVG2GCode-${VERSION}-amd64.deb" \
+              --clobber
+          fi

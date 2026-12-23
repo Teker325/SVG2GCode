@@ -101,6 +101,7 @@ def _build_parser():
                     help="дополнительно сохранить копию с другой осью Y")
     ap.add_argument("--preview", help="сохранить PNG-предпросмотр")
     ap.add_argument("--log", help="писать журнал в файл")
+    ap.add_argument("--lang", choices=["ru", "en"], default=None, help="язык интерфейса GUI (ru | en)")
     ap.add_argument("--version", action="version", version="SVG2GCode " + __version__)
     return ap
 
@@ -252,6 +253,7 @@ def main(argv=None):
             initial_cfg=init_cfg,
             initial_y_flip=True if args.y_flip else None,
             initial_also_yflip=True if args.also_yflip else None,
+            initial_lang=args.lang,
         )
     return run_cli(args)
 

@@ -40,7 +40,7 @@ No Python, .NET, or Inkscape installation required. Works completely offline.
   - Crisp vector-rendered zoom from **50% to 2000%** (toolbar `− / % / + / Fit`, mouse wheel toward cursor on Windows & Linux X11/Wayland, `Ctrl++` / `Ctrl+-` / `Ctrl+0`)
   - Drag to pan, double-click to reset view
   - Live stats: bounding box (mm), stroke & vertex counts, ink & travel distance, estimated XY+Z plot time
-  - HiDPI-aware UI (Per-Monitor DPI v2 on Windows, Xft scaling on Linux)
+  - HiDPI-aware UI (Per-Monitor DPI v2 on Windows, Xft scaling on Linux) with live **RU / EN** language switcher (`--lang ru|en`, remembered automatically)
 - **Plotter-ready G-code & built-in validation:**
   - Configurable work area presets (`203 × 282 mm`, `A4` portrait/landscape, or custom), uniform scaling, centering, `0/90/180/270°` rotation, RDP simplification, minimum stroke filter, greedy nearest-endpoint stroke ordering
   - Dual Y-axis export: SVG top-down (`Y down`) and GRBL bottom-up (`Y up`, `_yflip.gcode`) in one click

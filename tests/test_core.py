@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from svg2gcode_app import core, geometry, pathparse, skeleton, skelvec, updater
+from svg2gcode_app import core, geometry, i18n, pathparse, skeleton, skelvec, updater
 
 
 class PathParseTests(unittest.TestCase):
@@ -527,6 +527,13 @@ class UpdaterTests(unittest.TestCase):
                 os.environ["SVG2GCODE_NO_UPDATE_CHECK"] = old_env
             else:
                 os.environ.pop("SVG2GCODE_NO_UPDATE_CHECK", None)
+
+
+class I18nTests(unittest.TestCase):
+    def test_ru_en_keys_match(self):
+        self.assertEqual(set(i18n.STRINGS["ru"].keys()), set(i18n.STRINGS["en"].keys()))
+        self.assertIn("SVG to Pen-Plotter", i18n.tr("en", "win_title", version="1.0.3"))
+        self.assertIn("SVG в G-code", i18n.tr("ru", "win_title", version="1.0.3"))
 
 
 if __name__ == "__main__":

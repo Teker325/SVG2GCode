@@ -13,7 +13,7 @@ from tkinter import filedialog, font as tkfont, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import __version__, core, updater
+from . import __version__, core, i18n, updater
 from .dpi import enable_dpi_awareness
 
 
@@ -32,6 +32,28 @@ FONT = ("Segoe UI", 10)
 FONT_SMALL = ("Segoe UI", 9)
 FONT_BOLD = ("Segoe UI Semibold", 10)
 
+PAGE_PRESET_KEYS = [
+    ("preset_plotter", (203.0, 282.0)),
+    ("preset_a4p", (210.0, 297.0)),
+    ("preset_a4l", (297.0, 210.0)),
+    ("preset_custom", None),
+]
+SIZE_MODE_KEYS = [
+    ("size_long", "long"),
+    ("size_height", "height"),
+    ("size_width", "width"),
+]
+Y_MODE_KEYS = [
+    ("y_svg", False),
+    ("y_grbl", True),
+]
+FILL_MODE_KEYS = [
+    ("fill_none", "none"),
+    ("fill_hatch", "hatch"),
+    ("fill_cross", "cross"),
+    ("fill_concentric", "concentric"),
+]
+
 
 def _detect_font_family(root) -> str:
     if sys.platform == "win32":
@@ -46,44 +68,13 @@ def _detect_font_family(root) -> str:
         pass
     return "Sans"
 
-PAGE_PRESETS = {
-    "Плоттер 203 × 282 мм": (203.0, 282.0),
-    "A4 книжная 210 × 297 мм": (210.0, 297.0),
-    "A4 альбомная 297 × 210 мм": (297.0, 210.0),
-    "Пользовательский": None,
-}
-CUSTOM_PAGE = "Пользовательский"
-SIZE_MODES = {
-    "длинная сторона": "long",
-    "высота": "height",
-    "ширина": "width",
-}
-SIZE_MODE_LABELS = {v: k for k, v in SIZE_MODES.items()}
-Y_MODES = {
-    "SVG: Y вниз (по умолчанию)": False,
-    "GRBL: Y вверх (Y-flip)": True,
-}
-Y_MODE_LABELS = {v: k for k, v in Y_MODES.items()}
-FILL_MODES = {
-    "Нет (только контур)": "none",
-    "Штриховка зигзагом": "hatch",
-    "Перекрёстная штриховка": "cross",
-    "Концентрическая («луковица»)": "concentric",
-}
-FILL_MODE_LABELS = {v: k for k, v in FILL_MODES.items()}
-MODE_HINTS = {
-    "contour": "Рисует линии из самого SVG: подходит для обычных контурных рисунков, "
-               "надписей в кривых и трассированных заливок.",
-    "centerline": "Растеризует чёрно-белую трассировку и строит скелет — один штрих "
-                  "вместо двойной обводки. Тонкая штриховка и мелкие детали могут теряться.",
-}
-
 
 class App:
     def __init__(self, root, initial_file=None, initial_cfg=None,
-                 initial_y_flip=None, initial_also_yflip=None):
+                 initial_y_flip=None, initial_also_yflip=None, initial_lang=None):
         self.root = root
-        self.root.title(f"SVG2GCode {__version__} — SVG в G-code для плоттера")
+        self.lang = i18n.load_lang(initial_lang)
+        self.root.title(self._t("win_title", version=__version__))
         self._font_family = _detect_font_family(root)
         self.font_reg = self._font(10)
         self.font_small = self._font(9)
@@ -97,6 +88,7 @@ class App:
         self.ui_scale = max(1.0, min(3.0, tk_scaling / (96.0 / 72.0)))
 
         sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        self._screen_w = sw
         target_w = self._px(1360)
         target_h = self._px(880)
         min_w = min(self._px(1020), max(800, sw - 40))
@@ -120,6 +112,7 @@ class App:
         self.photo = None
         self.svg_path = None
         self.last_error = ""
+        self._status_state = ("status_idle", {}, "normal")
         self._suppress = False
         self._wheel_accum = 0.0
         self._preview_wheel_accum = 0.0
@@ -129,18 +122,26 @@ class App:
         self._last_base_ds = 1.0
         self._update_check_id = None
         self._update_url = updater.GITHUB_RELEASES_URL
+        self._update_latest = ""
+
+        # Логические коды выбранных пунктов выпадающих списков (не зависят от языка)
+        self._cur_size_mode = "long"
+        self._cur_preset_key = "preset_plotter"
+        self._cur_y_flip = False
+        self._cur_fill_mode = "none"
 
         self._make_vars()
         if initial_cfg is not None:
             self._apply_cfg_to_vars(initial_cfg)
         if initial_y_flip is not None:
-            self.var_y_mode.set(Y_MODE_LABELS.get(bool(initial_y_flip), "SVG: Y вниз (по умолчанию)"))
+            self._cur_y_flip = bool(initial_y_flip)
+            self.var_y_mode.set(self._t("y_grbl" if self._cur_y_flip else "y_svg"))
         if initial_also_yflip is not None:
             self.var_both.set(bool(initial_also_yflip))
 
         self._setup_style()
         self._build()
-        self._fit_left_panel(sw)
+        self._apply_language(save=False)
         self._attach_traces()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.bind("<Control-o>", lambda e: self.open_dialog())
@@ -166,7 +167,10 @@ class App:
                 self.root.after(120, lambda: self.open_file(initial_file))
             else:
                 self.root.after(150, lambda p=initial_file: messagebox.showerror(
-                    "Ошибка", f"Файл не найден:\n{p}"))
+                    self._t("msg_err_title"), self._t("msg_not_found", path=p)))
+
+    def _t(self, key: str, **kwargs) -> str:
+        return i18n.tr(self.lang, key, **kwargs)
 
     def _px(self, value: float) -> int:
         return int(round(value * self.ui_scale))
@@ -176,27 +180,77 @@ class App:
             return ("Segoe UI Semibold" if bold else "Segoe UI", size)
         return (self._font_family, size, "bold") if bold else (self._font_family, size)
 
+    # ------------------------------------------------------------------ combo helpers
+
+    def _size_mode_values(self):
+        return [self._t(k) for k, _ in SIZE_MODE_KEYS]
+
+    def _size_mode_from_label(self, label: str) -> str:
+        for k, code in SIZE_MODE_KEYS:
+            if label == self._t(k):
+                return code
+        return self._cur_size_mode
+
+    def _label_for_size_mode(self, code: str) -> str:
+        for k, c in SIZE_MODE_KEYS:
+            if c == code:
+                return self._t(k)
+        return self._t("size_long")
+
+    def _preset_values(self):
+        return [self._t(k) for k, _ in PAGE_PRESET_KEYS]
+
+    def _preset_from_label(self, label: str):
+        for k, dims in PAGE_PRESET_KEYS:
+            if label == self._t(k):
+                return k, dims
+        return "preset_custom", None
+
+    def _y_mode_values(self):
+        return [self._t(k) for k, _ in Y_MODE_KEYS]
+
+    def _y_flip_from_label(self, label: str) -> bool:
+        for k, val in Y_MODE_KEYS:
+            if label == self._t(k):
+                return val
+        return self._cur_y_flip
+
+    def _fill_mode_values(self):
+        return [self._t(k) for k, _ in FILL_MODE_KEYS]
+
+    def _fill_mode_from_label(self, label: str) -> str:
+        for k, code in FILL_MODE_KEYS:
+            if label == self._t(k):
+                return code
+        return self._cur_fill_mode
+
+    def _label_for_fill_mode(self, code: str) -> str:
+        for k, c in FILL_MODE_KEYS:
+            if c == code:
+                return self._t(k)
+        return self._t("fill_none")
+
     # ------------------------------------------------------------------ vars
 
     def _make_vars(self):
-        self.var_file = tk.StringVar(value="файл не выбран")
+        self.var_file = tk.StringVar(value=self._t("file_none"))
         self.var_mode = tk.StringVar(value="contour")
         self.var_size = tk.StringVar(value="190")
-        self.var_size_mode = tk.StringVar(value="длинная сторона")
+        self.var_size_mode = tk.StringVar(value=self._label_for_size_mode(self._cur_size_mode))
         self.var_rotation = tk.StringVar(value="0°")
-        self.var_page_preset = tk.StringVar(value="Плоттер 203 × 282 мм")
+        self.var_page_preset = tk.StringVar(value=self._t(self._cur_preset_key))
         self.var_page_w = tk.StringVar(value="203")
         self.var_page_h = tk.StringVar(value="282")
         self.var_feed_xy = tk.StringVar(value="5000")
         self.var_feed_z = tk.StringVar(value="8000")
         self.var_pen_down = tk.StringVar(value="5")
         self.var_pen_up = tk.StringVar(value="0")
-        self.var_y_mode = tk.StringVar(value="SVG: Y вниз (по умолчанию)")
+        self.var_y_mode = tk.StringVar(value=self._t("y_grbl" if self._cur_y_flip else "y_svg"))
         self.var_both = tk.BooleanVar(value=True)
         self.var_eps = tk.StringVar(value="0.10")
         self.var_min_len = tk.StringVar(value="0.4")
         self.var_raster = tk.StringVar(value="2200")
-        self.var_fill_mode = tk.StringVar(value="Нет (только контур)")
+        self.var_fill_mode = tk.StringVar(value=self._label_for_fill_mode(self._cur_fill_mode))
         self.var_fill_step = tk.StringVar(value="0.45")
         self.var_fill_angle = tk.StringVar(value="45")
         self.var_fill_inset = tk.StringVar(value="0.20")
@@ -206,16 +260,18 @@ class App:
         try:
             self.var_mode.set(cfg.mode)
             self.var_size.set(f"{cfg.size_mm:g}")
-            self.var_size_mode.set(SIZE_MODE_LABELS.get(cfg.size_mode, "длинная сторона"))
+            self._cur_size_mode = cfg.size_mode
+            self.var_size_mode.set(self._label_for_size_mode(cfg.size_mode))
             self.var_rotation.set(f"{int(round(cfg.rotation)) % 360}°")
             self.var_page_w.set(f"{cfg.page_w:g}")
             self.var_page_h.set(f"{cfg.page_h:g}")
-            matched_preset = CUSTOM_PAGE
-            for name, dims in PAGE_PRESETS.items():
+            matched_key = "preset_custom"
+            for key, dims in PAGE_PRESET_KEYS:
                 if dims and abs(dims[0] - cfg.page_w) < 1e-6 and abs(dims[1] - cfg.page_h) < 1e-6:
-                    matched_preset = name
+                    matched_key = key
                     break
-            self.var_page_preset.set(matched_preset)
+            self._cur_preset_key = matched_key
+            self.var_page_preset.set(self._t(matched_key))
             self.var_feed_xy.set(f"{cfg.feed_xy:g}")
             self.var_feed_z.set(f"{cfg.feed_z:g}")
             self.var_pen_down.set(f"{cfg.pen_down:g}")
@@ -223,7 +279,8 @@ class App:
             self.var_eps.set(f"{cfg.eps_mm:g}")
             self.var_min_len.set(f"{cfg.min_len_mm:g}")
             self.var_raster.set(str(int(cfg.raster_px)))
-            self.var_fill_mode.set(FILL_MODE_LABELS.get(cfg.fill_mode, "Нет (только контур)"))
+            self._cur_fill_mode = cfg.fill_mode
+            self.var_fill_mode.set(self._label_for_fill_mode(cfg.fill_mode))
             self.var_fill_step.set(f"{cfg.fill_step_mm:g}")
             self.var_fill_angle.set(f"{cfg.fill_angle:g}")
             self.var_fill_inset.set(f"{cfg.fill_inset_mm:g}")
@@ -270,18 +327,31 @@ class App:
         tk.Label(header, text="SVG2GCode", bg="#0f172a", fg="#ffffff",
                  font=self._font(19, bold=True)).pack(
             side="left", padx=(self._px(22), self._px(12)), pady=self._px(10))
-        tk.Label(header, text="SVG → G-code для плоттера с ручкой",
-                 bg="#0f172a", fg="#e2e8f0", font=self._font(11)).pack(
-            side="left", pady=self._px(14))
-        tk.Label(header, text="A4  •  поворот 90°  •  масштаб без искажений",
-                 bg="#0f172a", fg="#94a3b8", font=self._font(9)).pack(
-            side="right", padx=self._px(22), pady=self._px(14))
+        self.lbl_hdr_sub = tk.Label(header, text="", bg="#0f172a", fg="#e2e8f0",
+                                    font=self._font(11))
+        self.lbl_hdr_sub.pack(side="left", pady=self._px(14))
+
+        # Компактный переключатель языка RU | EN справа в шапке
+        lang_box = tk.Frame(header, bg="#1e293b", highlightbackground="#334155", highlightthickness=1)
+        lang_box.pack(side="right", padx=(self._px(12), self._px(20)), pady=self._px(16))
+        self.btn_lang_ru = tk.Label(lang_box, text="RU", font=self.font_small, cursor="hand2",
+                                    padx=self._px(7), pady=self._px(2))
+        self.btn_lang_ru.pack(side="left")
+        self.btn_lang_ru.bind("<Button-1>", lambda e: self.set_language("ru"))
+        self.btn_lang_en = tk.Label(lang_box, text="EN", font=self.font_small, cursor="hand2",
+                                    padx=self._px(7), pady=self._px(2))
+        self.btn_lang_en.pack(side="left")
+        self.btn_lang_en.bind("<Button-1>", lambda e: self.set_language("en"))
+
+        self.lbl_hdr_tags = tk.Label(header, text="", bg="#0f172a", fg="#94a3b8",
+                                     font=self._font(9))
+        self.lbl_hdr_tags.pack(side="right", padx=(self._px(12), 0), pady=self._px(14))
 
         # строка состояния (пакуем до основной области)
         self._status_bar = tk.Frame(self.root, bg="#ffffff",
                                     highlightbackground=BORDER, highlightthickness=1)
         self._status_bar.pack(side="bottom", fill="x")
-        self.lbl_status = tk.Label(self._status_bar, text="Откройте SVG-файл, чтобы начать",
+        self.lbl_status = tk.Label(self._status_bar, text="",
                                    bg="#ffffff", fg=MUTED, font=self.font_small, anchor="w")
         self.lbl_status.pack(side="left", padx=self._px(16), pady=self._px(7), fill="x", expand=True)
         self.progress = ttk.Progressbar(self._status_bar, mode="indeterminate", length=self._px(150))
@@ -318,7 +388,7 @@ class App:
         self.left_bottom = tk.Frame(self.left_outer, bg=BG)
         self.left_bottom.pack(side="bottom", fill="x")
         tk.Frame(self.left_bottom, bg=BORDER, height=1).pack(fill="x", padx=self._px(12))
-        self.btn_save = ttk.Button(self.left_bottom, text="Сохранить G-code…",
+        self.btn_save = ttk.Button(self.left_bottom, text="",
                                    style="Accent.TButton", command=self.save_dialog)
         self.btn_save.pack(fill="x", padx=self._px(20), pady=(self._px(10), self._px(4)))
         self.btn_save.state(["disabled"])
@@ -350,7 +420,8 @@ class App:
         card.pack(fill="both", expand=True)
         top = tk.Frame(card, bg=CARD)
         top.pack(fill="x", padx=self._px(14), pady=(self._px(10), self._px(6)))
-        tk.Label(top, text="Предпросмотр", bg=CARD, fg=TEXT, font=self.font_bold).pack(side="left")
+        self.lbl_preview_title = tk.Label(top, text="", bg=CARD, fg=TEXT, font=self.font_bold)
+        self.lbl_preview_title.pack(side="left")
         zoom_bar = tk.Frame(top, bg=CARD)
         zoom_bar.pack(side="left", padx=(self._px(14), 0))
         ttk.Button(zoom_bar, text="−", width=3, style="Card.TButton",
@@ -360,9 +431,10 @@ class App:
         self.lbl_zoom.pack(side="left", padx=self._px(2))
         ttk.Button(zoom_bar, text="+", width=3, style="Card.TButton",
                    command=lambda: self._zoom_by(1.25)).pack(side="left")
-        ttk.Button(zoom_bar, text="Вписать", style="Card.TButton",
-                   command=self._reset_zoom).pack(side="left", padx=(self._px(6), 0))
-        self.lbl_page_info = tk.Label(top, text="поле 203 × 282 мм", bg=CARD, fg=MUTED,
+        self.btn_fit = ttk.Button(zoom_bar, text="", style="Card.TButton",
+                                  command=self._reset_zoom)
+        self.btn_fit.pack(side="left", padx=(self._px(6), 0))
+        self.lbl_page_info = tk.Label(top, text="", bg=CARD, fg=MUTED,
                                       font=self.font_small)
         self.lbl_page_info.pack(side="right")
         wrap = tk.Frame(card, bg="#e2e8f0")
@@ -380,7 +452,7 @@ class App:
 
         bottom = tk.Frame(card, bg=CARD)
         bottom.pack(fill="x", padx=self._px(14), pady=(0, self._px(10)))
-        self.lbl_stats = tk.Label(bottom, text="Файл не выбран", bg=CARD, fg=TEXT,
+        self.lbl_stats = tk.Label(bottom, text="", bg=CARD, fg=TEXT,
                                   font=self.font_reg, justify="left", anchor="w")
         self.lbl_stats.pack(fill="x", anchor="w")
         self.lbl_warn = tk.Label(bottom, text="", bg=CARD, fg=WARN, font=self.font_small,
@@ -401,166 +473,275 @@ class App:
         self.left_canvas.configure(width=max(self._px(240), final_w - sb_w))
         self.lbl_save_hint.configure(wraplength=max(self._px(240), final_w - self._px(44)))
 
-    def _card(self, parent, title, subtitle=None):
+    def _card(self, parent, title_key: str, subtitle_key: str | None = None):
         f = tk.Frame(parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         f.pack(fill="x", pady=(self._px(8), 0), padx=(self._px(12), self._px(8)))
         hdr = tk.Frame(f, bg=CARD)
         hdr.pack(fill="x", padx=self._px(12), pady=(self._px(10), self._px(6)))
-        tk.Label(hdr, text=title, bg=CARD, fg=TEXT, font=self.font_bold).pack(side="left", anchor="w")
-        if subtitle:
-            tk.Label(hdr, text=subtitle, bg=CARD, fg=MUTED, font=self.font_small).pack(
-                side="left", padx=(self._px(6), 0), anchor="w")
+        lbl_t = tk.Label(hdr, text="", bg=CARD, fg=TEXT, font=self.font_bold)
+        lbl_t.pack(side="left", anchor="w")
+        self._i18n_labels.append((lbl_t, title_key))
+        if subtitle_key:
+            lbl_s = tk.Label(hdr, text="", bg=CARD, fg=MUTED, font=self.font_small)
+            lbl_s.pack(side="left", padx=(self._px(6), 0), anchor="w")
+            self._i18n_labels.append((lbl_s, subtitle_key))
         body = tk.Frame(f, bg=CARD)
         body.pack(fill="x", padx=self._px(12), pady=(0, self._px(10)))
         return body
 
     def _build_cards(self, left):
+        self._i18n_labels: list[tuple[tk.Widget, str]] = []
+
         # 1. файл
-        b = self._card(left, "1 · Файл SVG")
+        b = self._card(left, "card_file")
         row = tk.Frame(b, bg=CARD)
         row.pack(fill="x")
-        ttk.Button(row, text="Открыть SVG…", style="Card.TButton",
-                   command=self.open_dialog).pack(side="left")
-        self.lbl_file = tk.Label(row, text="файл не выбран", bg=CARD, fg=MUTED,
+        self.btn_open = ttk.Button(row, text="", style="Card.TButton", command=self.open_dialog)
+        self.btn_open.pack(side="left")
+        self.lbl_file = tk.Label(row, text="", bg=CARD, fg=MUTED,
                                  font=self.font_small, anchor="w")
         self.lbl_file.pack(side="left", padx=(self._px(10), 0), fill="x", expand=True)
 
         # 2. режим
-        b = self._card(left, "2 · Режим векторизации")
-        ttk.Radiobutton(b, text="Контур (линии из SVG)", value="contour",
-                        variable=self.var_mode, style="Card.TRadiobutton").pack(anchor="w")
-        ttk.Radiobutton(b, text="Осевые линии (ч/б трассировка)", value="centerline",
-                        variable=self.var_mode, style="Card.TRadiobutton").pack(
-            anchor="w", pady=(self._px(3), 0))
+        b = self._card(left, "card_mode")
+        self.rb_contour = ttk.Radiobutton(b, text="", value="contour",
+                                          variable=self.var_mode, style="Card.TRadiobutton")
+        self.rb_contour.pack(anchor="w")
+        self.rb_centerline = ttk.Radiobutton(b, text="", value="centerline",
+                                             variable=self.var_mode, style="Card.TRadiobutton")
+        self.rb_centerline.pack(anchor="w", pady=(self._px(3), 0))
         self.lbl_mode_hint = tk.Label(
-            b, text=MODE_HINTS["contour"], bg=CARD, fg=MUTED,
-            font=self.font_small, justify="left", anchor="w", wraplength=self._px(370))
+            b, text="", bg=CARD, fg=MUTED,
+            font=self.font_small, justify="left", anchor="w", wraplength=self._px(350))
         self.lbl_mode_hint.pack(anchor="w", fill="x", pady=(self._px(6), 0))
 
         # Заливка тёмных областей (активна в режиме «Контур»)
         tk.Frame(b, bg=BORDER, height=1).pack(fill="x", pady=(self._px(8), self._px(6)))
         r_fill = tk.Frame(b, bg=CARD)
         r_fill.pack(fill="x", pady=(0, self._px(5)))
-        self.lbl_fill = tk.Label(r_fill, text="Заливка", bg=CARD, fg=TEXT,
+        self.lbl_fill = tk.Label(r_fill, text="", bg=CARD, fg=TEXT,
                                  font=self.font_reg, width=10, anchor="w")
         self.lbl_fill.pack(side="left")
+        self._i18n_labels.append((self.lbl_fill, "lbl_fill"))
         self.cmb_fill = ttk.Combobox(r_fill, textvariable=self.var_fill_mode,
-                                     values=list(FILL_MODES), state="readonly",
+                                     values=self._fill_mode_values(), state="readonly",
                                      width=26, style="Card.TCombobox")
         self.cmb_fill.pack(side="left")
 
         r_fp = tk.Frame(b, bg=CARD)
         r_fp.pack(fill="x")
-        self.lbl_fill_step = tk.Label(r_fp, text="Шаг, мм", bg=CARD, fg=TEXT, font=self.font_small)
+        self.lbl_fill_step = tk.Label(r_fp, text="", bg=CARD, fg=TEXT, font=self.font_small)
         self.lbl_fill_step.pack(side="left")
+        self._i18n_labels.append((self.lbl_fill_step, "lbl_fill_step"))
         self.ent_fill_step = ttk.Entry(r_fp, textvariable=self.var_fill_step, width=5)
         self.ent_fill_step.pack(side="left", padx=(self._px(4), self._px(8)))
-        self.lbl_fill_angle = tk.Label(r_fp, text="Угол, °", bg=CARD, fg=TEXT, font=self.font_small)
+        self.lbl_fill_angle = tk.Label(r_fp, text="", bg=CARD, fg=TEXT, font=self.font_small)
         self.lbl_fill_angle.pack(side="left")
+        self._i18n_labels.append((self.lbl_fill_angle, "lbl_fill_angle"))
         self.ent_fill_angle = ttk.Entry(r_fp, textvariable=self.var_fill_angle, width=4)
         self.ent_fill_angle.pack(side="left", padx=(self._px(4), self._px(8)))
-        self.lbl_fill_inset = tk.Label(r_fp, text="Отступ", bg=CARD, fg=TEXT, font=self.font_small)
+        self.lbl_fill_inset = tk.Label(r_fp, text="", bg=CARD, fg=TEXT, font=self.font_small)
         self.lbl_fill_inset.pack(side="left")
+        self._i18n_labels.append((self.lbl_fill_inset, "lbl_fill_inset"))
         self.ent_fill_inset = ttk.Entry(r_fp, textvariable=self.var_fill_inset, width=5)
         self.ent_fill_inset.pack(side="left", padx=(self._px(4), 0))
 
         # 3. размер и поворот
-        b = self._card(left, "3 · Размер и поворот")
+        b = self._card(left, "card_size")
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x", pady=(0, self._px(5)))
-        tk.Label(r, text="Размер, мм", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
+        lbl = tk.Label(r, text="", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w")
+        lbl.pack(side="left")
+        self._i18n_labels.append((lbl, "lbl_size"))
         ttk.Entry(r, textvariable=self.var_size, width=8).pack(side="left")
-        ttk.Combobox(r, textvariable=self.var_size_mode, values=list(SIZE_MODES),
-                     state="readonly", width=16, style="Card.TCombobox").pack(
-            side="left", padx=(self._px(6), 0))
+        self.cmb_size_mode = ttk.Combobox(r, textvariable=self.var_size_mode,
+                                          values=self._size_mode_values(),
+                                          state="readonly", width=16, style="Card.TCombobox")
+        self.cmb_size_mode.pack(side="left", padx=(self._px(6), 0))
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x")
-        tk.Label(r, text="Поворот", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
+        lbl = tk.Label(r, text="", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w")
+        lbl.pack(side="left")
+        self._i18n_labels.append((lbl, "lbl_rotation"))
         ttk.Combobox(r, textvariable=self.var_rotation, values=["0°", "90°", "180°", "270°"],
                      state="readonly", width=10, style="Card.TCombobox").pack(side="left")
-        tk.Label(r, text="по часовой", bg=CARD, fg=MUTED, font=self.font_small).pack(
-            side="left", padx=(self._px(8), 0))
+        lbl = tk.Label(r, text="", bg=CARD, fg=MUTED, font=self.font_small)
+        lbl.pack(side="left", padx=(self._px(8), 0))
+        self._i18n_labels.append((lbl, "lbl_clockwise"))
 
         # 4. лист
-        b = self._card(left, "4 · Поле / лист")
+        b = self._card(left, "card_page")
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x", pady=(0, self._px(5)))
-        tk.Label(r, text="Пресет", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
+        lbl = tk.Label(r, text="", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w")
+        lbl.pack(side="left")
+        self._i18n_labels.append((lbl, "lbl_preset"))
         self.cmb_preset = ttk.Combobox(r, textvariable=self.var_page_preset,
-                                       values=list(PAGE_PRESETS), state="readonly",
+                                       values=self._preset_values(), state="readonly",
                                        width=23, style="Card.TCombobox")
         self.cmb_preset.pack(side="left")
         self.cmb_preset.bind("<<ComboboxSelected>>", self._on_preset_selected)
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x")
-        tk.Label(r, text="Ширина, мм", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
+        lbl = tk.Label(r, text="", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w")
+        lbl.pack(side="left")
+        self._i18n_labels.append((lbl, "lbl_width"))
         self.ent_page_w = ttk.Entry(r, textvariable=self.var_page_w, width=8)
         self.ent_page_w.pack(side="left")
-        tk.Label(r, text="Высота, мм", bg=CARD, fg=TEXT, font=self.font_reg, width=11, anchor="w").pack(
-            side="left", padx=(self._px(6), 0))
+        lbl = tk.Label(r, text="", bg=CARD, fg=TEXT, font=self.font_reg, width=11, anchor="w")
+        lbl.pack(side="left", padx=(self._px(6), 0))
+        self._i18n_labels.append((lbl, "lbl_height"))
         self.ent_page_h = ttk.Entry(r, textvariable=self.var_page_h, width=8)
         self.ent_page_h.pack(side="left")
-        tk.Label(b, text="Рисунок по центру; пропорции сохраняются автоматически.",
-                 bg=CARD, fg=MUTED, font=self.font_small, justify="left", anchor="w",
-                 wraplength=self._px(370)).pack(fill="x", pady=(self._px(5), 0))
+        lbl = tk.Label(b, text="", bg=CARD, fg=MUTED, font=self.font_small,
+                       justify="left", anchor="w", wraplength=self._px(370))
+        lbl.pack(fill="x", pady=(self._px(5), 0))
+        self._i18n_labels.append((lbl, "hint_center"))
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x", pady=(self._px(4), 0))
-        tk.Label(r, text="Ось Y", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
-        ttk.Combobox(r, textvariable=self.var_y_mode, values=list(Y_MODES),
-                     state="readonly", width=27, style="Card.TCombobox").pack(side="left")
-        ttk.Checkbutton(b, text="Сохранять копию со второй осью Y",
-                        variable=self.var_both, style="Card.TCheckbutton").pack(
-            anchor="w", pady=(self._px(6), 0))
+        lbl = tk.Label(r, text="", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w")
+        lbl.pack(side="left")
+        self._i18n_labels.append((lbl, "lbl_y_axis"))
+        self.cmb_y_mode = ttk.Combobox(r, textvariable=self.var_y_mode,
+                                       values=self._y_mode_values(),
+                                       state="readonly", width=25, style="Card.TCombobox")
+        self.cmb_y_mode.pack(side="left")
+        self.chk_both_y = ttk.Checkbutton(b, text="", variable=self.var_both,
+                                          style="Card.TCheckbutton")
+        self.chk_both_y.pack(anchor="w", pady=(self._px(6), 0))
 
-        # 5. станок (исправлено наложение строк: подпись -> rr*2, поле -> rr*2+1)
-        b = self._card(left, "5 · Настройки станка", subtitle="handwriting-plotter")
+        # 5. станок (подпись -> rr*2, поле -> rr*2+1)
+        b = self._card(left, "card_machine", subtitle_key="card_machine_sub")
         grid = tk.Frame(b, bg=CARD)
         grid.pack(fill="x")
         specs = [
-            ("Подача XY, мм/мин", self.var_feed_xy, 0, 0),
-            ("Подача Z, мм/мин", self.var_feed_z, 0, 1),
-            ("Z вниз (перо)", self.var_pen_down, 1, 0),
-            ("Z вверх", self.var_pen_up, 1, 1),
+            ("lbl_feed_xy", self.var_feed_xy, 0, 0),
+            ("lbl_feed_z", self.var_feed_z, 0, 1),
+            ("lbl_pen_down", self.var_pen_down, 1, 0),
+            ("lbl_pen_up", self.var_pen_up, 1, 1),
         ]
-        for label, var, rr, cc in specs:
+        for lkey, var, rr, cc in specs:
             pad_x = (0 if cc == 0 else self._px(16), 0)
-            tk.Label(grid, text=label, bg=CARD, fg=TEXT, font=self.font_small).grid(
-                row=rr * 2, column=cc, sticky="w", padx=pad_x, pady=(0, self._px(2)))
+            lbl = tk.Label(grid, text="", bg=CARD, fg=TEXT, font=self.font_small)
+            lbl.grid(row=rr * 2, column=cc, sticky="w", padx=pad_x, pady=(0, self._px(2)))
+            self._i18n_labels.append((lbl, lkey))
             ttk.Entry(grid, textvariable=var, width=12).grid(
                 row=rr * 2 + 1, column=cc, sticky="w", padx=pad_x, pady=(0, self._px(6)))
 
         # 6. качество
-        b = self._card(left, "6 · Качество и упрощение")
+        b = self._card(left, "card_quality")
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x")
-        tk.Label(r, text="Упрощение, мм", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(side="left")
+        lbl = tk.Label(r, text="", bg=CARD, fg=TEXT, font=self.font_reg, width=12, anchor="w")
+        lbl.pack(side="left")
+        self._i18n_labels.append((lbl, "lbl_eps"))
         ttk.Entry(r, textvariable=self.var_eps, width=8).pack(side="left")
-        tk.Label(r, text="Мин. штрих, мм", bg=CARD, fg=TEXT, font=self.font_reg, width=13, anchor="w").pack(
-            side="left", padx=(self._px(6), 0))
+        lbl = tk.Label(r, text="", bg=CARD, fg=TEXT, font=self.font_reg, width=12, anchor="w")
+        lbl.pack(side="left", padx=(self._px(6), 0))
+        self._i18n_labels.append((lbl, "lbl_min_len"))
         ttk.Entry(r, textvariable=self.var_min_len, width=7).pack(side="left")
         r = tk.Frame(b, bg=CARD)
         r.pack(fill="x", pady=(self._px(5), 0))
-        self.lbl_raster = tk.Label(r, text="Растр осевых, px", bg=CARD, fg=TEXT,
+        self.lbl_raster = tk.Label(r, text="", bg=CARD, fg=TEXT,
                                    font=self.font_reg, width=13, anchor="w")
         self.lbl_raster.pack(side="left")
+        self._i18n_labels.append((self.lbl_raster, "lbl_raster"))
         self.ent_raster = ttk.Entry(r, textvariable=self.var_raster, width=8)
         self.ent_raster.pack(side="left")
-        tk.Label(r, text="длинная сторона", bg=CARD, fg=MUTED, font=self.font_small).pack(
-            side="left", padx=(self._px(8), 0))
+        lbl = tk.Label(r, text="", bg=CARD, fg=MUTED, font=self.font_small)
+        lbl.pack(side="left", padx=(self._px(8), 0))
+        self._i18n_labels.append((lbl, "lbl_long_side"))
 
         # небольшой нижний отступ под прокруткой
         tk.Frame(left, bg=BG, height=self._px(8)).pack(fill="x")
 
+    # ------------------------------------------------------------------ language
+
+    def set_language(self, lang: str):
+        if lang not in i18n.SUPPORTED_LANGS or lang == self.lang:
+            return
+        self.lang = lang
+        self._apply_language(save=True)
+
+    def _apply_language(self, save: bool = False):
+        if save:
+            i18n.save_lang(self.lang)
+        self._suppress = True
+        try:
+            self.root.title(self._t("win_title", version=__version__))
+            self.lbl_hdr_sub.configure(text=self._t("hdr_sub"))
+            self.lbl_hdr_tags.configure(text=self._t("hdr_tags"))
+            self.btn_open.configure(text=self._t("btn_open"))
+            self.btn_save.configure(text=self._t("btn_save"))
+            self.btn_fit.configure(text=self._t("btn_fit"))
+            self.lbl_preview_title.configure(text=self._t("preview_title"))
+            self.rb_contour.configure(text=self._t("mode_contour"))
+            self.rb_centerline.configure(text=self._t("mode_centerline"))
+            self.chk_both_y.configure(text=self._t("chk_both_y"))
+
+            for w, key in self._i18n_labels:
+                w.configure(text=self._t(key))
+
+            # Обновляем списки комбобоксов, сохраняя текущий логический выбор
+            self.cmb_size_mode.configure(values=self._size_mode_values())
+            self.var_size_mode.set(self._label_for_size_mode(self._cur_size_mode))
+
+            self.cmb_preset.configure(values=self._preset_values())
+            self.var_page_preset.set(self._t(self._cur_preset_key))
+
+            self.cmb_y_mode.configure(values=self._y_mode_values())
+            self.var_y_mode.set(self._t("y_grbl" if self._cur_y_flip else "y_svg"))
+
+            self.cmb_fill.configure(values=self._fill_mode_values())
+            self.var_fill_mode.set(self._label_for_fill_mode(self._cur_fill_mode))
+
+            if not self.svg_path:
+                self.lbl_file.configure(text=self._t("file_none"))
+                self.var_file.set(self._t("file_none"))
+
+            # Подсветка активного переключателя RU / EN
+            if self.lang == "ru":
+                self.btn_lang_ru.configure(bg=ACCENT, fg="#ffffff")
+                self.btn_lang_en.configure(bg="#1e293b", fg="#94a3b8")
+            else:
+                self.btn_lang_ru.configure(bg="#1e293b", fg="#94a3b8")
+                self.btn_lang_en.configure(bg=ACCENT, fg="#ffffff")
+
+            pw_s = self.var_page_w.get().replace(",", ".").strip()
+            ph_s = self.var_page_h.get().replace(",", ".").strip()
+            try:
+                self.lbl_page_info.configure(text=self._t("page_info", w=float(pw_s), h=float(ph_s)))
+            except Exception:
+                self.lbl_page_info.configure(text=self._t("page_info", w=203.0, h=282.0))
+
+            if self._update_latest:
+                self.lbl_update.configure(text=self._t("update_badge", latest=self._update_latest))
+        finally:
+            self._suppress = False
+
+        # Обновляем динамические тексты
+        self._update_mode_ui()
+        self._update_save_hint()
+        st_key, st_kw, st_kind = self._status_state
+        if st_key:
+            self._set_status(self._t(st_key, **st_kw), st_kind)
+        if self.plan is not None:
+            self._show_plan(self.plan)
+        else:
+            self._redraw_canvas()
+        self._fit_left_panel(self._screen_w)
+
     def _attach_traces(self):
-        # var_y_mode, var_both и var_page_preset НЕ запускают лишний пересчёт геометрии
-        for v in (self.var_size, self.var_size_mode, self.var_rotation,
+        for v in (self.var_size, self.var_rotation,
                   self.var_feed_xy, self.var_feed_z, self.var_pen_down, self.var_pen_up,
                   self.var_eps, self.var_min_len, self.var_raster,
                   self.var_fill_step, self.var_fill_angle, self.var_fill_inset):
             v.trace_add("write", self._on_any_var)
-        self.var_fill_mode.trace_add("write", self._on_mode_var)
-        for v in (self.var_feed_xy, self.var_feed_z, self.var_pen_down, self.var_pen_up,
-                  self.var_y_mode, self.var_both):
+        self.var_size_mode.trace_add("write", self._on_size_mode_var)
+        self.var_fill_mode.trace_add("write", self._on_fill_mode_var)
+        self.var_y_mode.trace_add("write", self._on_y_mode_var)
+        self.var_both.trace_add("write", lambda *a: self._update_save_hint())
+        for v in (self.var_feed_xy, self.var_feed_z, self.var_pen_down, self.var_pen_up):
             v.trace_add("write", lambda *a: self._update_save_hint())
         self.var_page_w.trace_add("write", self._on_page_dim_changed)
         self.var_page_h.trace_add("write", self._on_page_dim_changed)
@@ -578,7 +759,6 @@ class App:
                 delta = -120
         if not delta:
             return
-        # Не прокручиваем панель, если открыт и прокручивается выпадающий список Combobox
         w = event.widget
         if w is not None:
             cls = str(w.winfo_class())
@@ -613,7 +793,6 @@ class App:
                 return
         except Exception:
             return
-        # Если весь контент помещается на экран — ничего не крутим
         if self.left_canvas.yview() == (0.0, 1.0):
             self._wheel_accum = 0.0
             return
@@ -654,7 +833,6 @@ class App:
         new_zoom = max(0.5, min(20.0, old_zoom * float(factor)))
         if abs(new_zoom - old_zoom) < 1e-6:
             return
-        # Сохраняем точку под курсором при масштабировании колесом мыши
         if anchor_xy is not None and self._last_base_ds > 0:
             w = max(self.preview.winfo_width(), 50)
             h = max(self.preview.winfo_height(), 50)
@@ -705,24 +883,43 @@ class App:
         z_dn = self.var_pen_down.get().strip() or "?"
         fxy = self.var_feed_xy.get().strip() or "?"
         fz = self.var_feed_z.get().strip() or "?"
-        flip = Y_MODES.get(self.var_y_mode.get(), False)
-        axis = "Y вверх" if flip else "Y вниз"
+        axis = self._t("axis_up" if self._cur_y_flip else "axis_down")
         if self.var_both.get():
-            axis += " + копия"
+            axis += self._t("axis_copy")
         self.lbl_save_hint.configure(
-            text=f"G0 Z{z_up} вверх, G1 Z{z_dn} вниз • XY F{fxy} / Z F{fz} • {axis} • M2")
+            text=self._t("save_hint", z_up=z_up, z_dn=z_dn, fxy=fxy, fz=fz, axis=axis))
 
     def _on_any_var(self, *args):
         if self._suppress:
             return
         self._on_change()
 
+    def _on_size_mode_var(self, *args):
+        if self._suppress:
+            return
+        self._cur_size_mode = self._size_mode_from_label(self.var_size_mode.get())
+        self._on_change()
+
+    def _on_fill_mode_var(self, *args):
+        if self._suppress:
+            return
+        self._cur_fill_mode = self._fill_mode_from_label(self.var_fill_mode.get())
+        self._update_mode_ui()
+        self._on_change()
+
+    def _on_y_mode_var(self, *args):
+        if self._suppress:
+            return
+        self._cur_y_flip = self._y_flip_from_label(self.var_y_mode.get())
+        self._update_save_hint()
+
     def _on_page_dim_changed(self, *args):
         if self._suppress:
             return
-        if self.var_page_preset.get() != CUSTOM_PAGE:
+        if self._cur_preset_key != "preset_custom":
             self._suppress = True
-            self.var_page_preset.set(CUSTOM_PAGE)
+            self._cur_preset_key = "preset_custom"
+            self.var_page_preset.set(self._t("preset_custom"))
             self._suppress = False
         self._on_change()
 
@@ -733,8 +930,8 @@ class App:
         self._on_change()
 
     def _on_preset_selected(self, event=None):
-        name = self.var_page_preset.get()
-        dims = PAGE_PRESETS.get(name)
+        key, dims = self._preset_from_label(self.var_page_preset.get())
+        self._cur_preset_key = key
         if dims:
             self._suppress = True
             self.var_page_w.set(f"{dims[0]:g}")
@@ -744,14 +941,14 @@ class App:
 
     def _update_mode_ui(self):
         mode = self.var_mode.get()
-        self.lbl_mode_hint.configure(text=MODE_HINTS.get(mode, ""))
+        self.lbl_mode_hint.configure(text=self._t("hint_centerline" if mode == "centerline" else "hint_contour"))
         state = "normal" if mode == "centerline" else "disabled"
         if hasattr(self, "ent_raster"):
             self.ent_raster.configure(state=state)
             self.lbl_raster.configure(fg=TEXT if state == "normal" else MUTED)
         if hasattr(self, "cmb_fill"):
             is_contour = (mode == "contour")
-            fmode = FILL_MODES.get(self.var_fill_mode.get(), "none")
+            fmode = self._cur_fill_mode
             has_fill = is_contour and (fmode != "none")
             has_angle = has_fill and fmode in ("hatch", "cross")
             self.cmb_fill.configure(state="readonly" if is_contour else "disabled")
@@ -777,38 +974,38 @@ class App:
     # ------------------------------------------------------------------ работы
 
     def _collect_cfg(self) -> core.Config:
-        def f(var, name):
+        def f(var, name_key):
             try:
                 return float(var.get().replace(",", ".").strip())
             except Exception:
-                raise core.PlotError(f"Поле «{name}»: введите число.")
+                raise core.PlotError(self._t("err_field_num", name=self._t(name_key)))
 
         try:
             rotation = int(self.var_rotation.get().replace("°", "").strip())
         except Exception:
-            raise core.PlotError("Некорректный угол поворота.")
+            raise core.PlotError(self._t("err_rotation"))
         try:
             raster = int(float(self.var_raster.get().replace(",", ".").strip()))
         except Exception:
-            raise core.PlotError("Поле «Растр осевых»: введите целое число.")
+            raise core.PlotError(self._t("err_raster"))
         cfg = core.Config(
             mode=self.var_mode.get(),
-            size_mm=f(self.var_size, "Размер"),
-            size_mode=SIZE_MODES.get(self.var_size_mode.get(), "long"),
+            size_mm=f(self.var_size, "field_size"),
+            size_mode=self._cur_size_mode,
             rotation=rotation,
-            page_w=f(self.var_page_w, "Ширина поля"),
-            page_h=f(self.var_page_h, "Высота поля"),
-            eps_mm=f(self.var_eps, "Упрощение"),
-            min_len_mm=f(self.var_min_len, "Мин. штрих"),
+            page_w=f(self.var_page_w, "field_page_w"),
+            page_h=f(self.var_page_h, "field_page_h"),
+            eps_mm=f(self.var_eps, "field_eps"),
+            min_len_mm=f(self.var_min_len, "field_min_len"),
             raster_px=raster,
-            feed_xy=f(self.var_feed_xy, "Подача XY"),
-            feed_z=f(self.var_feed_z, "Подача Z"),
-            pen_down=f(self.var_pen_down, "Z вниз"),
-            pen_up=f(self.var_pen_up, "Z вверх"),
-            fill_mode=FILL_MODES.get(self.var_fill_mode.get(), "none"),
-            fill_step_mm=f(self.var_fill_step, "Шаг заливки"),
-            fill_angle=f(self.var_fill_angle, "Угол заливки"),
-            fill_inset_mm=f(self.var_fill_inset, "Отступ заливки"),
+            feed_xy=f(self.var_feed_xy, "field_feed_xy"),
+            feed_z=f(self.var_feed_z, "field_feed_z"),
+            pen_down=f(self.var_pen_down, "field_pen_down"),
+            pen_up=f(self.var_pen_up, "field_pen_up"),
+            fill_mode=self._cur_fill_mode,
+            fill_step_mm=f(self.var_fill_step, "field_fill_step"),
+            fill_angle=f(self.var_fill_angle, "field_fill_angle"),
+            fill_inset_mm=f(self.var_fill_inset, "field_fill_inset"),
         )
         cfg.validate()
         return cfg
@@ -826,6 +1023,7 @@ class App:
             self.dirty = False
             self.last_error = str(exc)
             self.plan = None
+            self._status_state = ("", {}, "error")
             self._set_status(str(exc), "error")
             self._set_save_enabled(False)
             self._redraw_canvas()
@@ -833,9 +1031,9 @@ class App:
         self.latest_cfg = cfg
         self.dirty = True
         self.last_error = ""
-        self._set_status("Пересчёт…", "busy")
+        self._set_status_key("status_busy", "busy")
         self._set_save_enabled(False)
-        self.lbl_page_info.configure(text=f"поле {cfg.page_w:g} × {cfg.page_h:g} мм")
+        self.lbl_page_info.configure(text=self._t("page_info", w=cfg.page_w, h=cfg.page_h))
         if self.debounce_id:
             self.root.after_cancel(self.debounce_id)
         self.debounce_id = self.root.after(0 if immediate else delay, self._start_if_possible)
@@ -851,7 +1049,7 @@ class App:
         self._force_reload = False
         self.dirty = False
         self.worker_running = True
-        self._set_status("Пересчёт…", "busy")
+        self._set_status_key("status_busy", "busy")
         threading.Thread(target=self._worker, args=(rev, path, cfg, force), daemon=True).start()
 
     def _worker(self, rev, path, cfg, force=False):
@@ -876,8 +1074,9 @@ class App:
         latest = str(info.get("latest") or "").strip()
         if not latest:
             return
+        self._update_latest = latest
         self._update_url = str(info.get("url") or updater.GITHUB_RELEASES_URL)
-        self.lbl_update.configure(text=f"Доступна v{latest} · Обновить на GitHub ↗")
+        self.lbl_update.configure(text=self._t("update_badge", latest=latest))
         if not self.update_badge.winfo_manager():
             self.update_badge.pack(side="right", padx=(0, self._px(6)), pady=self._px(4))
 
@@ -909,12 +1108,13 @@ class App:
                         self.plan = plan
                         self.last_error = ""
                         self._show_plan(plan)
-                        self._set_status("Готово — можно сохранять G-code", "ok")
+                        self._set_status_key("status_ready", "ok")
                         self._set_save_enabled(True)
                     else:
                         self.plan = None
                         self.last_error = str(err) if isinstance(err, core.PlotError) else (
-                            "Ошибка обработки SVG: " + str(err))
+                            self._t("err_svg_proc", err=str(err)))
+                        self._status_state = ("", {}, "error")
                         self._set_status(self.last_error, "error")
                         self._set_save_enabled(False)
                         self._redraw_canvas()
@@ -928,15 +1128,22 @@ class App:
     def _show_plan(self, plan):
         st = plan.stats
         self.lbl_stats.configure(
-            text=(f"Габарит: {st['width_mm']:.1f} × {st['height_mm']:.1f} мм   •   "
-                  f"{st['strokes']} штрихов   •   {st['vertices']} точек\n"
-                  f"Линия: {st['ink_mm'] / 1000.0:.2f} м   •   переезды: {st['travel_mm'] / 1000.0:.2f} м   •   "
-                  f"~{st['time_xy_min'] + st['time_z_min']:.1f} мин"))
+            text=self._t(
+                "stats_fmt",
+                w=st["width_mm"], h=st["height_mm"],
+                strokes=st["strokes"], vertices=st["vertices"],
+                ink=st["ink_mm"] / 1000.0, travel=st["travel_mm"] / 1000.0,
+                mins=st["time_xy_min"] + st["time_z_min"],
+            ))
         if plan.warnings:
             self.lbl_warn.configure(text="⚠ " + " ".join(plan.warnings))
         else:
             self.lbl_warn.configure(text="")
         self._redraw_canvas()
+
+    def _set_status_key(self, key: str, kind: str = "normal", **kwargs):
+        self._status_state = (key, kwargs, kind)
+        self._set_status(self._t(key, **kwargs), kind)
 
     def _set_status(self, text, kind="normal"):
         colors = {"normal": MUTED, "busy": ACCENT, "error": ERROR, "ok": OK}
@@ -979,12 +1186,13 @@ class App:
                     width=max(self._px(200), min(self._px(560), w - self._px(60))),
                     justify="center")
             else:
-                self.preview.create_text(w / 2, h / 2 - self._px(14), text="Откройте SVG-файл",
+                self.preview.create_text(w / 2, h / 2 - self._px(14),
+                                         text=self._t("canvas_empty_title"),
                                          fill=MUTED, font=self._font(16, bold=True))
                 self.preview.create_text(w / 2, h / 2 + self._px(20),
-                                         text="Нажмите «Открыть SVG…» или нажмите Ctrl+O",
+                                         text=self._t("canvas_empty_hint"),
                                          fill="#94a3b8", font=self._font(10))
-                self.lbl_stats.configure(text="Файл не выбран")
+                self.lbl_stats.configure(text=self._t("file_none_cap"))
             return
         pad_px = self._px(28)
         fit_w = max(40.0, w - 2.0 * pad_px)
@@ -998,7 +1206,7 @@ class App:
             self.photo = ImageTk.PhotoImage(im)
             self.preview.create_image(0, 0, anchor="nw", image=self.photo)
         except Exception as exc:
-            self.preview.create_text(w / 2, h / 2, text=f"Ошибка предпросмотра: {exc}",
+            self.preview.create_text(w / 2, h / 2, text=self._t("preview_err", err=exc),
                                      fill=ERROR, width=min(self._px(500), w - self._px(40)))
         self._update_zoom_label()
 
@@ -1007,15 +1215,16 @@ class App:
     def open_dialog(self):
         all_pat = "*.*" if sys.platform == "win32" else "*"
         path = filedialog.askopenfilename(
-            title="Открыть SVG",
-            filetypes=[("SVG-файлы", "*.svg *.svgz *.SVG *.SVGZ"), ("Все файлы", all_pat)])
+            title=self._t("dlg_open_title"),
+            filetypes=[(self._t("dlg_svg_files"), "*.svg *.svgz *.SVG *.SVGZ"),
+                       (self._t("dlg_all_files"), all_pat)])
         if path:
             self.open_file(path)
 
     def open_file(self, path):
         path = os.path.abspath(path)
         if not os.path.isfile(path):
-            messagebox.showerror("Ошибка", f"Файл не найден:\n{path}")
+            messagebox.showerror(self._t("msg_err_title"), self._t("msg_not_found", path=path))
             return
         self.svg_path = path
         self._force_reload = True
@@ -1035,15 +1244,16 @@ class App:
     def save_dialog(self):
         if self.plan is None:
             return
-        flip = Y_MODES.get(self.var_y_mode.get(), False)
+        flip = self._cur_y_flip
         both = bool(self.var_both.get())
         src_dir = os.path.dirname(self.svg_path) if self.svg_path else os.getcwd()
         stem = os.path.splitext(os.path.basename(self.svg_path or "image.svg"))[0]
         all_pat = "*.*" if sys.platform == "win32" else "*"
         path = filedialog.asksaveasfilename(
-            title="Сохранить G-code", defaultextension=".gcode",
+            title=self._t("dlg_save_title"), defaultextension=".gcode",
             initialdir=src_dir, initialfile=f"{stem}_gcode.gcode",
-            filetypes=[("G-code", "*.gcode"), ("Все файлы", all_pat)])
+            filetypes=[(self._t("dlg_gcode_files"), "*.gcode"),
+                       (self._t("dlg_all_files"), all_pat)])
         if not path:
             return
         base, ext = os.path.splitext(path)
@@ -1057,7 +1267,7 @@ class App:
                 text = plan.gcode(y_flip=yflip)
                 probs = core.check_gcode(text, plan.cfg)
                 if probs:
-                    raise core.PlotError("Проверка G-code не пройдена: " + "; ".join(probs))
+                    raise core.PlotError(self._t("err_gcode_check", probs="; ".join(probs)))
                 with open(target, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(text)
                 return target
@@ -1068,17 +1278,21 @@ class App:
                 suffix = "_yflip" if alt_flip else "_ytop"
                 written.append(write_file(base + suffix + ext, alt_flip))
         except Exception as exc:
-            messagebox.showerror("Ошибка сохранения", str(exc))
+            messagebox.showerror(self._t("msg_save_err_title"), str(exc))
             return
         st = self.plan.stats
-        self._set_status("Сохранено: " + ", ".join(os.path.basename(p) for p in written), "ok")
+        self._set_status_key("status_saved", "ok",
+                             files=", ".join(os.path.basename(p) for p in written))
         messagebox.showinfo(
-            "G-code сохранён",
-            "Сохранено:\n" + "\n".join(written) + "\n\n"
-            f"Габарит: {st['width_mm']:.1f} × {st['height_mm']:.1f} мм, "
-            f"штрихов: {st['strokes']}, линия: {st['ink_mm'] / 1000.0:.2f} м\n"
-            f"Подача XY {self.plan.cfg.feed_xy:g}, Z {self.plan.cfg.feed_z:g}; "
-            f"Z вниз {self.plan.cfg.pen_down:g}, вверх {self.plan.cfg.pen_up:g}.")
+            self._t("msg_saved_title"),
+            self._t(
+                "msg_saved_body",
+                files="\n".join(written),
+                w=st["width_mm"], h=st["height_mm"],
+                strokes=st["strokes"], ink=st["ink_mm"] / 1000.0,
+                fxy=self.plan.cfg.feed_xy, fz=self.plan.cfg.feed_z,
+                z_dn=self.plan.cfg.pen_down, z_up=self.plan.cfg.pen_up,
+            ))
 
     def _on_close(self):
         try:
@@ -1095,7 +1309,7 @@ class App:
 
 
 def run_gui(initial_file=None, initial_cfg=None, initial_y_flip=None,
-            initial_also_yflip=None):
+            initial_also_yflip=None, initial_lang=None):
     # обязательно до tk.Tk(): чёткий рендер шрифтов и контролов при 125/150/200%
     enable_dpi_awareness()
     root = tk.Tk() if sys.platform == "win32" else tk.Tk(className="SVG2GCode")
@@ -1116,6 +1330,7 @@ def run_gui(initial_file=None, initial_cfg=None, initial_y_flip=None,
     except Exception:
         pass
     app = App(root, initial_file=initial_file, initial_cfg=initial_cfg,
-              initial_y_flip=initial_y_flip, initial_also_yflip=initial_also_yflip)
+              initial_y_flip=initial_y_flip, initial_also_yflip=initial_also_yflip,
+              initial_lang=initial_lang)
     root.mainloop()
     return 0

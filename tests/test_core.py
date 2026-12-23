@@ -532,8 +532,39 @@ class UpdaterTests(unittest.TestCase):
 class I18nTests(unittest.TestCase):
     def test_ru_en_keys_match(self):
         self.assertEqual(set(i18n.STRINGS["ru"].keys()), set(i18n.STRINGS["en"].keys()))
-        self.assertIn("SVG to Pen-Plotter", i18n.tr("en", "win_title", version="1.0.3"))
-        self.assertIn("SVG в G-code", i18n.tr("ru", "win_title", version="1.0.3"))
+        self.assertIn("SVG to Pen-Plotter", i18n.tr("en", "win_title", version="1.0.4"))
+        self.assertIn("SVG в G-code", i18n.tr("ru", "win_title", version="1.0.4"))
+
+
+class ReturnHomeTests(unittest.TestCase):
+    def test_return_home_on_and_off(self):
+        from svg2gcode_app import __main__ as cli_mod
+
+        paths = [[(20.0, 30.0), (50.0, 60.0)]]
+        cfg_on = core.Config(return_home=True)
+        stats = core.compute_stats(paths, cfg_on)
+        for yflip in (False, True):
+            gc = core.render_gcode(paths, cfg_on, stats, "test.svg", y_flip=yflip)
+            self.assertEqual(core.check_gcode(gc, cfg_on), [])
+            self.assertIn("; return_home: yes", gc)
+            lines = [ln.strip() for ln in gc.splitlines() if ln.strip()]
+            self.assertEqual(lines[-1], "M2")
+            self.assertTrue(lines[-2].startswith("G0 X0.000 Y0.000 F5000"))
+            self.assertEqual(lines[-3], "G0 Z0.00 F8000")
+
+        cfg_off = core.Config(return_home=False)
+        gc_off = core.render_gcode(paths, cfg_off, stats, "test.svg", y_flip=False)
+        self.assertEqual(core.check_gcode(gc_off, cfg_off), [])
+        self.assertIn("; return_home: no", gc_off)
+        self.assertNotIn("G0 X0.000 Y0.000", gc_off)
+        lines_off = [ln.strip() for ln in gc_off.splitlines() if ln.strip()]
+        self.assertEqual(lines_off[-1], "M2")
+        self.assertEqual(lines_off[-2], "G0 Z0.00 F8000")
+
+        ap = cli_mod._build_parser()
+        self.assertTrue(cli_mod._args_to_cfg(ap.parse_args([])).return_home)
+        self.assertFalse(cli_mod._args_to_cfg(ap.parse_args(["--no-return-home"])).return_home)
+        self.assertTrue(cli_mod._args_to_cfg(ap.parse_args(["--return-home"])).return_home)
 
 
 if __name__ == "__main__":

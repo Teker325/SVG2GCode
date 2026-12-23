@@ -32,6 +32,7 @@ class Config:
     feed_z: float = 8000.0
     pen_down: float = 5.0
     pen_up: float = 0.0
+    return_home: bool = True       # возврат пера в X0 Y0 в конце (перо уже поднято)
     fill_mode: str = "none"        # none | hatch | cross | concentric
     fill_step_mm: float = 0.45     # шаг линий/колец заливки, мм
     fill_angle: float = 45.0       # угол штриховки, °
@@ -645,6 +646,7 @@ def render_gcode(paths, cfg, stats, source="", y_flip=False, warnings=None):
         f"; coords: {'origin bottom-left, Y up (yflip)' if y_flip else 'origin top-left, Y down (SVG)'}",
         f"; feed XY {fx} mm/min, feed Z {fz} mm/min, "
         f"pen up Z {cfg.pen_up:g}, down Z {cfg.pen_down:g}",
+        f"; return_home: {'yes' if cfg.return_home else 'no'}",
     ]
     for w in warnings or []:
         for wline in str(w).splitlines():
@@ -664,7 +666,10 @@ def render_gcode(paths, cfg, stats, source="", y_flip=False, warnings=None):
         for x, y in p[1:]:
             lines.append(f"G1 X{_fmt_coord(x)} Y{_fmt_coord(ty(y))} F{fx}")
         lines.append(f"G0 Z{z_up} F{fz} ; перо поднято")
-    lines += [f"G0 Z{z_up} F{fz}", "M2"]
+    lines.append(f"G0 Z{z_up} F{fz}")
+    if cfg.return_home:
+        lines.append(f"G0 X0.000 Y0.000 F{fx} ; return to origin")
+    lines.append("M2")
     return "\n".join(lines) + "\n"
 
 

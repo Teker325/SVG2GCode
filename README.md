@@ -12,14 +12,14 @@ Get the latest prebuilt binaries from the [Releases](https://github.com/Teker325
 
 ### Windows (x64)
 
-- **`SVG2GCode-1.0.3-portable-win64.zip`** *(recommended)* — unpack and run `SVG2GCode.exe` (keep `_internal` next to it). Fast startup; works from read-only folders.
-- **`SVG2GCode-1.0.3-win64.exe`** — single-file executable (unpacks runtime libraries to `%TEMP%` on launch and cleans up on exit).
+- **`SVG2GCode-1.0.4-portable-win64.zip`** *(recommended)* — unpack and run `SVG2GCode.exe` (keep `_internal` next to it). Fast startup; works from read-only folders.
+- **`SVG2GCode-1.0.4-win64.exe`** — single-file executable (unpacks runtime libraries to `%TEMP%` on launch and cleans up on exit).
 
 ### Linux (x86_64)
 
-- **`SVG2GCode-1.0.3-linux-x64.tar.gz`** — portable Linux archive; unpack and run `./run-svg2gcode.sh` (or `./SVG2GCode`).
-- **`SVG2GCode-1.0.3-x86_64.AppImage`** — single-file AppImage (`chmod +x SVG2GCode-1.0.3-x86_64.AppImage` and run).
-- **`SVG2GCode-1.0.3-amd64.deb`** — Debian / Ubuntu package (`sudo apt install ./SVG2GCode-1.0.3-amd64.deb`, then launch **SVG2GCode** from the desktop menu or run `svg2gcode` in a terminal).
+- **`SVG2GCode-1.0.4-linux-x64.tar.gz`** — portable Linux archive; unpack and run `./run-svg2gcode.sh` (or `./SVG2GCode`).
+- **`SVG2GCode-1.0.4-x86_64.AppImage`** — single-file AppImage (`chmod +x SVG2GCode-1.0.4-x86_64.AppImage` and run).
+- **`SVG2GCode-1.0.4-amd64.deb`** — Debian / Ubuntu package (`sudo apt install ./SVG2GCode-1.0.4-amd64.deb`, then launch **SVG2GCode** from the desktop menu or run `svg2gcode` in a terminal).
 
 No Python, .NET, or Inkscape installation required. Works completely offline.
 
@@ -44,6 +44,7 @@ No Python, .NET, or Inkscape installation required. Works completely offline.
 - **Plotter-ready G-code & built-in validation:**
   - Configurable work area presets (`203 × 282 mm`, `A4` portrait/landscape, or custom), uniform scaling, centering, `0/90/180/270°` rotation, RDP simplification, minimum stroke filter, greedy nearest-endpoint stroke ordering
   - Dual Y-axis export: SVG top-down (`Y down`) and GRBL bottom-up (`Y up`, `_yflip.gcode`) in one click
+  - Automatic return pen to origin (`G0 X0.000 Y0.000` with pen up before `M2`, toggleable in GUI and via `--return-home` / `--no-return-home` in CLI)
   - Automatic validation of every exported file (`G21`, `G90`, pen-up/pen-down alternation, finite Z values, page bounds, no `-0.000`, `M2` ending)
   - Automatic cache invalidation when the open SVG file is edited on disk
   - Subtle background check for new releases on GitHub (non-intrusive dismissible badge in the status bar; disable with `SVG2GCODE_NO_UPDATE_CHECK=1`)
@@ -72,6 +73,7 @@ Useful flags:
 - `--page-w W --page-h H`
 - `--eps MM --min-len MM --raster PX`
 - `--feed-xy F --feed-z F --pen-down Z --pen-up Z`
+- `--return-home` / `--no-return-home` (enabled by default)
 - `--y-flip`, `--also-yflip`, `--preview preview.png`, `--log run.log`
 
 > **Windows tip:** Since `SVG2GCode.exe` is a Windows GUI subsystem executable, use `Start-Process -Wait -PassThru` in PowerShell scripts when you need to wait for completion and read the exit code. On Linux, the binary executes synchronously as usual.

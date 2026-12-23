@@ -95,6 +95,8 @@ def _build_parser():
     ap.add_argument("--feed-z", type=float, default=8000.0)
     ap.add_argument("--pen-down", type=float, default=5.0, help="Z опущенного пера")
     ap.add_argument("--pen-up", type=float, default=0.0, help="Z поднятого пера")
+    ap.add_argument("--return-home", action=argparse.BooleanOptionalAction, default=True,
+                    help="возврат пера в начало координат X0 Y0 в конце (по умолчанию вкл.)")
     ap.add_argument("--y-flip", action="store_true",
                     help="основной файл с началом координат снизу слева (Y вверх)")
     ap.add_argument("--also-yflip", action="store_true",
@@ -124,6 +126,7 @@ def _args_to_cfg(args, log=None):
         min_len_mm=args.min_len, raster_px=args.raster,
         feed_xy=args.feed_xy, feed_z=args.feed_z,
         pen_down=args.pen_down, pen_up=args.pen_up,
+        return_home=bool(args.return_home),
         fill_mode=args.fill, fill_step_mm=args.fill_step,
         fill_angle=args.fill_angle, fill_inset_mm=args.fill_inset,
     )

@@ -245,6 +245,7 @@ class App:
         self.var_feed_z = tk.StringVar(value="8000")
         self.var_pen_down = tk.StringVar(value="5")
         self.var_pen_up = tk.StringVar(value="0")
+        self.var_return_home = tk.BooleanVar(value=True)
         self.var_y_mode = tk.StringVar(value=self._t("y_grbl" if self._cur_y_flip else "y_svg"))
         self.var_both = tk.BooleanVar(value=True)
         self.var_eps = tk.StringVar(value="0.10")
@@ -276,6 +277,7 @@ class App:
             self.var_feed_z.set(f"{cfg.feed_z:g}")
             self.var_pen_down.set(f"{cfg.pen_down:g}")
             self.var_pen_up.set(f"{cfg.pen_up:g}")
+            self.var_return_home.set(bool(cfg.return_home))
             self.var_eps.set(f"{cfg.eps_mm:g}")
             self.var_min_len.set(f"{cfg.min_len_mm:g}")
             self.var_raster.set(str(int(cfg.raster_px)))
@@ -627,6 +629,9 @@ class App:
             self._i18n_labels.append((lbl, lkey))
             ttk.Entry(grid, textvariable=var, width=12).grid(
                 row=rr * 2 + 1, column=cc, sticky="w", padx=pad_x, pady=(0, self._px(6)))
+        self.chk_return_home = ttk.Checkbutton(b, text="", variable=self.var_return_home,
+                                               style="Card.TCheckbutton")
+        self.chk_return_home.pack(anchor="w", pady=(self._px(2), 0))
 
         # 6. качество
         b = self._card(left, "card_quality")
@@ -678,6 +683,7 @@ class App:
             self.rb_contour.configure(text=self._t("mode_contour"))
             self.rb_centerline.configure(text=self._t("mode_centerline"))
             self.chk_both_y.configure(text=self._t("chk_both_y"))
+            self.chk_return_home.configure(text=self._t("chk_return_home"))
 
             for w, key in self._i18n_labels:
                 w.configure(text=self._t(key))
@@ -741,6 +747,7 @@ class App:
         self.var_fill_mode.trace_add("write", self._on_fill_mode_var)
         self.var_y_mode.trace_add("write", self._on_y_mode_var)
         self.var_both.trace_add("write", lambda *a: self._update_save_hint())
+        self.var_return_home.trace_add("write", self._on_return_home_var)
         for v in (self.var_feed_xy, self.var_feed_z, self.var_pen_down, self.var_pen_up):
             v.trace_add("write", lambda *a: self._update_save_hint())
         self.var_page_w.trace_add("write", self._on_page_dim_changed)
@@ -886,8 +893,16 @@ class App:
         axis = self._t("axis_up" if self._cur_y_flip else "axis_down")
         if self.var_both.get():
             axis += self._t("axis_copy")
+        home = self._t("home_tag") if self.var_return_home.get() else ""
         self.lbl_save_hint.configure(
-            text=self._t("save_hint", z_up=z_up, z_dn=z_dn, fxy=fxy, fz=fz, axis=axis))
+            text=self._t("save_hint", z_up=z_up, z_dn=z_dn, fxy=fxy, fz=fz, axis=axis, home=home))
+
+    def _on_return_home_var(self, *args):
+        if self._suppress:
+            return
+        if self.plan is not None:
+            self.plan.cfg.return_home = bool(self.var_return_home.get())
+        self._update_save_hint()
 
     def _on_any_var(self, *args):
         if self._suppress:
@@ -1002,6 +1017,7 @@ class App:
             feed_z=f(self.var_feed_z, "field_feed_z"),
             pen_down=f(self.var_pen_down, "field_pen_down"),
             pen_up=f(self.var_pen_up, "field_pen_up"),
+            return_home=bool(self.var_return_home.get()),
             fill_mode=self._cur_fill_mode,
             fill_step_mm=f(self.var_fill_step, "field_fill_step"),
             fill_angle=f(self.var_fill_angle, "field_fill_angle"),
@@ -1262,6 +1278,7 @@ class App:
             base, ext = os.path.splitext(path)
         try:
             plan = self.plan
+            plan.cfg.return_home = bool(self.var_return_home.get())
 
             def write_file(target, yflip):
                 text = plan.gcode(y_flip=yflip)

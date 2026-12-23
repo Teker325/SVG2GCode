@@ -34,7 +34,7 @@ Python, .NET и Inkscape не требуются. Приложение рабо�
   - CSS-селекторы в `<style>` (теги, `.class`, `#id`, составные и вложенные) с учётом специфичности и `!important`
   - Сжатый формат `.svgz` и защита XML от `<!ENTITY>`
 - **Два режима векторизации:**
-  - **Контур** — берёт векторные линии из SVG как есть.
+  - **Контур** — берёт векторные линии из SVG как есть, с опциональной **заливкой тёмных областей** тремя способами: **Штриховка зигзагом**, **Перекрёстная штриховка** и **Концентрическая («луковица»)** (настраиваются шаг, угол и отступ внутрь от контура, чтобы тонкие линии не затрагивались).
   - **Осевые линии** — растеризует чёрно-белую трассировку, строит скелет Чжан-Суэня до полной сходимости и сшивает граф в непрерывные штрихи.
 - **Интерактивный предпросмотр с зумом и панорамированием:**
   - Чёткий векторный масштаб от **50 % до 2000 %** (кнопки `− / % / + / Вписать`, колесо мыши к курсору в Windows и Linux X11/Wayland, `Ctrl++` / `Ctrl+-` / `Ctrl+0`)
@@ -74,7 +74,7 @@ svg2gcode --cli рисунок.svg --out result.gcode --height 250 \
   --page-w 203 --page-h 282 --preview preview.png --also-yflip
 ```
 
-Ключи: `--mode contour|centerline`, `--size N --size-mode long|height|width`, `--height N`, `--width N`, `--rotation 0|90|180|270`, `--page-w`, `--page-h`, `--eps`, `--min-len`, `--raster`, `--feed-xy`, `--feed-z`, `--pen-down`, `--pen-up`, `--y-flip`, `--also-yflip`, `--preview preview.png`, `--log file.log`.
+Ключи: `--mode contour|centerline`, `--fill none|hatch|cross|concentric`, `--fill-step`, `--fill-angle`, `--fill-inset`, `--size N --size-mode long|height|width`, `--height N`, `--width N`, `--rotation 0|90|180|270`, `--page-w`, `--page-h`, `--eps`, `--min-len`, `--raster`, `--feed-xy`, `--feed-z`, `--pen-down`, `--pen-up`, `--y-flip`, `--also-yflip`, `--preview preview.png`, `--log file.log`.
 
 На Windows для синхронного ожидания завершения в PowerShell-скриптах используйте `Start-Process -Wait -PassThru`; на Linux бинарник выполняется синхронно.
 

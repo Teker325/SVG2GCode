@@ -70,6 +70,14 @@ def _build_parser():
     ap.add_argument("--gui", action="store_true", help="открыть GUI")
     ap.add_argument("--mode", choices=["contour", "centerline"], default="contour",
                     help="contour — линии SVG; centerline — скелет ч/б трассировки")
+    ap.add_argument("--fill", choices=["none", "hatch", "cross", "concentric"], default="none",
+                    help="заполнение тёмных заливок (для режима contour): none | hatch | cross | concentric")
+    ap.add_argument("--fill-step", type=float, default=0.45,
+                    help="шаг линий/колец заливки, мм (по умолчанию 0.45)")
+    ap.add_argument("--fill-angle", type=float, default=45.0,
+                    help="угол штриховки, ° (по умолчанию 45)")
+    ap.add_argument("--fill-inset", type=float, default=0.20,
+                    help="отступ заливки внутрь от контура, мм (по умолчанию 0.20)")
     ap.add_argument("--size", type=float, default=190.0,
                     help="целевой размер, мм (по умолчанию 190)")
     ap.add_argument("--size-mode", choices=["long", "height", "width"], default="long",
@@ -115,6 +123,8 @@ def _args_to_cfg(args, log=None):
         min_len_mm=args.min_len, raster_px=args.raster,
         feed_xy=args.feed_xy, feed_z=args.feed_z,
         pen_down=args.pen_down, pen_up=args.pen_up,
+        fill_mode=args.fill, fill_step_mm=args.fill_step,
+        fill_angle=args.fill_angle, fill_inset_mm=args.fill_inset,
     )
 
 

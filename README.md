@@ -34,7 +34,7 @@ No Python, .NET, or Inkscape installation required. Works completely offline.
   - CSS `<style>` rules (tag, `.class`, `#id`, compound and descendant selectors) with specificity and `!important`
   - Gzip-compressed `.svgz` and built-in XML entity expansion (`<!ENTITY>`) protection
 - **Two vectorization modes:**
-  - **Contour** — outputs vector paths directly from the SVG.
+  - **Contour** — outputs vector paths directly from the SVG, with optional **solid dark-area fill** in three modes: **Zig-zag Hatch**, **Cross-Hatch**, and **Concentric («onion»)** (configurable step, angle, and inward edge inset so thin lines remain untouched).
   - **Centerline** — rasterizes black-and-white traced artwork, runs Zhang-Suen thinning to full convergence, and stitches the 1-px skeleton graph into continuous strokes.
 - **Interactive preview with vector zoom & pan:**
   - Crisp vector-rendered zoom from **50% to 2000%** (toolbar `− / % / + / Fit`, mouse wheel toward cursor on Windows & Linux X11/Wayland, `Ctrl++` / `Ctrl+-` / `Ctrl+0`)
@@ -66,6 +66,7 @@ svg2gcode --cli drawing.svg --out result.gcode --height 250 \
 
 Useful flags:
 - `--mode contour|centerline`
+- `--fill none|hatch|cross|concentric --fill-step MM --fill-angle DEG --fill-inset MM`
 - `--size N --size-mode long|height|width` (or `--height N` / `--width N`)
 - `--rotation 0|90|180|270`
 - `--page-w W --page-h H`

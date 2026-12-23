@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 
-from . import geometry, skeleton, skelvec
+from . import fill, geometry, skeleton, skelvec
 
 
 class PlotError(Exception):
@@ -32,6 +32,10 @@ class Config:
     feed_z: float = 8000.0
     pen_down: float = 5.0
     pen_up: float = 0.0
+    fill_mode: str = "none"        # none | hatch | cross | concentric
+    fill_step_mm: float = 0.45     # шаг линий/колец заливки, мм
+    fill_angle: float = 45.0       # угол штриховки, °
+    fill_inset_mm: float = 0.20    # отступ внутрь от контура, мм
 
     def validate(self):
         if self.mode not in ("contour", "centerline"):
@@ -60,6 +64,14 @@ class Config:
             raise PlotError("Значения Z пера должны быть конечными числами.")
         if abs(self.pen_down - self.pen_up) < 1e-4:
             raise PlotError("Z пера вниз и Z пера вверх не должны совпадать (разница ≥ 0.0001 мм).")
+        if self.fill_mode not in ("none", "hatch", "cross", "concentric"):
+            raise PlotError("Неизвестный режим заливки.")
+        if not math.isfinite(self.fill_step_mm) or self.fill_step_mm < 0.05:
+            raise PlotError("Шаг заливки должен быть конечным числом ≥ 0.05 мм.")
+        if not math.isfinite(self.fill_angle):
+            raise PlotError("Угол штриховки должен быть конечным числом.")
+        if not math.isfinite(self.fill_inset_mm) or self.fill_inset_mm < 0:
+            raise PlotError("Отступ заливки должен быть конечным неотрицательным числом.")
 
 
 @dataclass
@@ -86,6 +98,7 @@ class Engine:
         self._shapes = None
         self._warnings = []
         self._center = {}  # raster_px -> (paths, info)
+        self._fill_masks = {}  # key -> (mask, px_per_mm, origin_mm, pad)
 
     def open(self, path, force=False):
         if not path or not os.path.isfile(path):
@@ -106,6 +119,7 @@ class Engine:
             self._shapes = None
             self._warnings = []
             self._center = {}
+            self._fill_masks = {}
 
     def _get_shapes(self):
         if self._shapes is None:
@@ -160,6 +174,11 @@ class Engine:
 
         rotated = rotate_paths(raw, cfg.rotation)
         fitted, fit = fit_paths(rotated, cfg)
+        if cfg.mode == "contour" and cfg.fill_mode != "none":
+            fill_paths = self._compute_fill_paths(shapes, cfg, fit)
+            if fill_paths:
+                fitted = fitted + fill_paths
+                src_info = dict(src_info, fill_mode=cfg.fill_mode, fill_strokes=len(fill_paths))
         if cfg.mode == "centerline":
             fitted = skelvec.bridge_chains(fitted, tol=0.30, passes=6)
         cleaned = clean_paths(fitted, cfg.eps_mm, cfg.min_len_mm)
@@ -171,6 +190,32 @@ class Engine:
         stats = compute_stats(ordered, cfg)
         stats.update({"src": src_info})
         return Plan(ordered, cfg, stats, list(warnings), fit, os.path.basename(self.path))
+
+    def _compute_fill_paths(self, shapes, cfg: Config, fit: dict):
+        key = (
+            int(round(cfg.rotation)) % 360,
+            round(fit["width_mm"], 3),
+            round(fit["height_mm"], 3),
+            round(fit["x_margin"], 3),
+            round(fit["y_margin"], 3),
+        )
+        if key not in self._fill_masks:
+            self._fill_masks[key] = rasterize_fills_mm(shapes, cfg, fit)
+        mask, px_per_mm, origin_mm, pad = self._fill_masks[key]
+        if mask is None or not mask.any():
+            return []
+        raw_fill = fill.generate_fill_paths(
+            mask, px_per_mm, origin_mm, pad,
+            cfg.fill_mode, cfg.fill_step_mm, cfg.fill_angle, cfg.fill_inset_mm,
+        )
+        # Подрезаем возможный микро-выход за границы поля из-за округления пикселей
+        pw, ph = cfg.page_w, cfg.page_h
+        clamped = []
+        for p in raw_fill:
+            if len(p) < 2:
+                continue
+            clamped.append([(min(pw, max(0.0, x)), min(ph, max(0.0, y))) for x, y in p])
+        return clamped
 
 
 # ------------------------------------------------------------------ растеризация
@@ -363,6 +408,58 @@ def rasterize_dark(shapes, raster_px, pad=8):
     return arr, info
 
 
+def rasterize_fills_mm(shapes, cfg: Config, fit: dict, max_px: int = 1600, pad: int = 8):
+    """Растеризовать тёмные заливки (с вырезами и fill-rule) в координатах готового листа."""
+    has_dark_fill = any(sh.dark_fill for sh in shapes)
+    if not has_dark_fill:
+        return None, 1.0, (fit["x_margin"], fit["y_margin"]), pad
+
+    wmm = max(fit["width_mm"], 1e-3)
+    hmm = max(fit["height_mm"], 1e-3)
+    px_per_mm = min(10.0, max(4.0, (max_px - 2 * pad) / max(wmm, hmm)))
+    W = max(16, int(round(wmm * px_per_mm)) + 2 * pad)
+    H = max(16, int(round(hmm * px_per_mm)) + 2 * pad)
+
+    x0, y0, _x1, _y1 = fit["src_bbox"]
+    scale_mm = fit["scale"]
+    k = int(round(cfg.rotation / 90.0)) % 4
+
+    def to_px(pts):
+        out = []
+        for x, y in pts:
+            if k == 1:
+                rx, ry = -y, x
+            elif k == 2:
+                rx, ry = -x, -y
+            elif k == 3:
+                rx, ry = y, -x
+            else:
+                rx, ry = x, y
+            out.append(((rx - x0) * scale_mm * px_per_mm + pad,
+                        (ry - y0) * scale_mm * px_per_mm + pad))
+        return out
+
+    work = np.zeros((H, W), dtype=bool)
+    for sh in shapes:
+        is_erase = sh.is_knockout and not sh.dark_fill and sh.white_fill
+        if not (sh.dark_fill or is_erase):
+            continue
+        subpaths_px = [to_px(pts) for pts, _closed in sh.subpaths if len(pts) >= 3]
+        if not subpaths_px:
+            continue
+        val = not is_erase
+        if sh.fill_rule == "evenodd" or len(subpaths_px) == 1:
+            _draw_subpaths_evenodd(work, subpaths_px, val)
+        else:
+            nz = _rasterize_nonzero_polygon(subpaths_px, W, H)
+            if nz is not None:
+                if val:
+                    work |= nz
+                else:
+                    work &= ~nz
+    return work, px_per_mm, (fit["x_margin"], fit["y_margin"]), pad
+
+
 # ------------------------------------------------------------------ геометрия
 
 
@@ -537,6 +634,10 @@ def render_gcode(paths, cfg, stats, source="", y_flip=False, warnings=None):
         "; SVG2GCode — G-code для плоттера с ручкой",
         f"; source: {str(source).replace(chr(13), ' ').replace(chr(10), ' ')}",
         f"; mode: {cfg.mode}" + (" (осевые линии)" if cfg.mode == "centerline" else " (контур)"),
+        *(
+            [f"; fill: {cfg.fill_mode} (step {cfg.fill_step_mm:g} mm, angle {cfg.fill_angle:g} deg, inset {cfg.fill_inset_mm:g} mm)"]
+            if cfg.mode == "contour" and cfg.fill_mode != "none" else []
+        ),
         f"; art: {stats['width_mm']:.3f} x {stats['height_mm']:.3f} mm, "
         f"page {cfg.page_w:.1f} x {cfg.page_h:.1f} mm, rotation {cfg.rotation} deg",
         f"; strokes: {stats['strokes']}, vertices: {stats['vertices']}, "

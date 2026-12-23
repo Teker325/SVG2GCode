@@ -64,6 +64,13 @@ Y_MODES = {
     "GRBL: Y вверх (Y-flip)": True,
 }
 Y_MODE_LABELS = {v: k for k, v in Y_MODES.items()}
+FILL_MODES = {
+    "Нет (только контур)": "none",
+    "Штриховка зигзагом": "hatch",
+    "Перекрёстная штриховка": "cross",
+    "Концентрическая («луковица»)": "concentric",
+}
+FILL_MODE_LABELS = {v: k for k, v in FILL_MODES.items()}
 MODE_HINTS = {
     "contour": "Рисует линии из самого SVG: подходит для обычных контурных рисунков, "
                "надписей в кривых и трассированных заливок.",
@@ -189,6 +196,10 @@ class App:
         self.var_eps = tk.StringVar(value="0.10")
         self.var_min_len = tk.StringVar(value="0.4")
         self.var_raster = tk.StringVar(value="2200")
+        self.var_fill_mode = tk.StringVar(value="Нет (только контур)")
+        self.var_fill_step = tk.StringVar(value="0.45")
+        self.var_fill_angle = tk.StringVar(value="45")
+        self.var_fill_inset = tk.StringVar(value="0.20")
 
     def _apply_cfg_to_vars(self, cfg: core.Config):
         self._suppress = True
@@ -212,6 +223,10 @@ class App:
             self.var_eps.set(f"{cfg.eps_mm:g}")
             self.var_min_len.set(f"{cfg.min_len_mm:g}")
             self.var_raster.set(str(int(cfg.raster_px)))
+            self.var_fill_mode.set(FILL_MODE_LABELS.get(cfg.fill_mode, "Нет (только контур)"))
+            self.var_fill_step.set(f"{cfg.fill_step_mm:g}")
+            self.var_fill_angle.set(f"{cfg.fill_angle:g}")
+            self.var_fill_inset.set(f"{cfg.fill_inset_mm:g}")
         finally:
             self._suppress = False
 
@@ -422,6 +437,33 @@ class App:
             font=self.font_small, justify="left", anchor="w", wraplength=self._px(370))
         self.lbl_mode_hint.pack(anchor="w", fill="x", pady=(self._px(6), 0))
 
+        # Заливка тёмных областей (активна в режиме «Контур»)
+        tk.Frame(b, bg=BORDER, height=1).pack(fill="x", pady=(self._px(8), self._px(6)))
+        r_fill = tk.Frame(b, bg=CARD)
+        r_fill.pack(fill="x", pady=(0, self._px(5)))
+        self.lbl_fill = tk.Label(r_fill, text="Заливка", bg=CARD, fg=TEXT,
+                                 font=self.font_reg, width=10, anchor="w")
+        self.lbl_fill.pack(side="left")
+        self.cmb_fill = ttk.Combobox(r_fill, textvariable=self.var_fill_mode,
+                                     values=list(FILL_MODES), state="readonly",
+                                     width=26, style="Card.TCombobox")
+        self.cmb_fill.pack(side="left")
+
+        r_fp = tk.Frame(b, bg=CARD)
+        r_fp.pack(fill="x")
+        self.lbl_fill_step = tk.Label(r_fp, text="Шаг, мм", bg=CARD, fg=TEXT, font=self.font_small)
+        self.lbl_fill_step.pack(side="left")
+        self.ent_fill_step = ttk.Entry(r_fp, textvariable=self.var_fill_step, width=5)
+        self.ent_fill_step.pack(side="left", padx=(self._px(4), self._px(8)))
+        self.lbl_fill_angle = tk.Label(r_fp, text="Угол, °", bg=CARD, fg=TEXT, font=self.font_small)
+        self.lbl_fill_angle.pack(side="left")
+        self.ent_fill_angle = ttk.Entry(r_fp, textvariable=self.var_fill_angle, width=4)
+        self.ent_fill_angle.pack(side="left", padx=(self._px(4), self._px(8)))
+        self.lbl_fill_inset = tk.Label(r_fp, text="Отступ", bg=CARD, fg=TEXT, font=self.font_small)
+        self.lbl_fill_inset.pack(side="left")
+        self.ent_fill_inset = ttk.Entry(r_fp, textvariable=self.var_fill_inset, width=5)
+        self.ent_fill_inset.pack(side="left", padx=(self._px(4), 0))
+
         # 3. размер и поворот
         b = self._card(left, "3 · Размер и поворот")
         r = tk.Frame(b, bg=CARD)
@@ -513,8 +555,10 @@ class App:
         # var_y_mode, var_both и var_page_preset НЕ запускают лишний пересчёт геометрии
         for v in (self.var_size, self.var_size_mode, self.var_rotation,
                   self.var_feed_xy, self.var_feed_z, self.var_pen_down, self.var_pen_up,
-                  self.var_eps, self.var_min_len, self.var_raster):
+                  self.var_eps, self.var_min_len, self.var_raster,
+                  self.var_fill_step, self.var_fill_angle, self.var_fill_inset):
             v.trace_add("write", self._on_any_var)
+        self.var_fill_mode.trace_add("write", self._on_mode_var)
         for v in (self.var_feed_xy, self.var_feed_z, self.var_pen_down, self.var_pen_up,
                   self.var_y_mode, self.var_both):
             v.trace_add("write", lambda *a: self._update_save_hint())
@@ -705,6 +749,19 @@ class App:
         if hasattr(self, "ent_raster"):
             self.ent_raster.configure(state=state)
             self.lbl_raster.configure(fg=TEXT if state == "normal" else MUTED)
+        if hasattr(self, "cmb_fill"):
+            is_contour = (mode == "contour")
+            fmode = FILL_MODES.get(self.var_fill_mode.get(), "none")
+            has_fill = is_contour and (fmode != "none")
+            has_angle = has_fill and fmode in ("hatch", "cross")
+            self.cmb_fill.configure(state="readonly" if is_contour else "disabled")
+            self.lbl_fill.configure(fg=TEXT if is_contour else MUTED)
+            self.ent_fill_step.configure(state="normal" if has_fill else "disabled")
+            self.lbl_fill_step.configure(fg=TEXT if has_fill else MUTED)
+            self.ent_fill_inset.configure(state="normal" if has_fill else "disabled")
+            self.lbl_fill_inset.configure(fg=TEXT if has_fill else MUTED)
+            self.ent_fill_angle.configure(state="normal" if has_angle else "disabled")
+            self.lbl_fill_angle.configure(fg=TEXT if has_angle else MUTED)
 
     def _on_canvas_resize(self, event=None):
         if self.resize_id:
@@ -748,6 +805,10 @@ class App:
             feed_z=f(self.var_feed_z, "Подача Z"),
             pen_down=f(self.var_pen_down, "Z вниз"),
             pen_up=f(self.var_pen_up, "Z вверх"),
+            fill_mode=FILL_MODES.get(self.var_fill_mode.get(), "none"),
+            fill_step_mm=f(self.var_fill_step, "Шаг заливки"),
+            fill_angle=f(self.var_fill_angle, "Угол заливки"),
+            fill_inset_mm=f(self.var_fill_inset, "Отступ заливки"),
         )
         cfg.validate()
         return cfg

@@ -449,6 +449,28 @@ class CoreTests(unittest.TestCase):
         self.assertGreater(dark2, dark1)
         self.assertEqual(dark_out, 0)
 
+    def test_fill_modes_hatch_cross_concentric(self):
+        svg = self._svg_file(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+            '<circle cx="50" cy="50" r="40" fill="#000000"/>'
+            '<circle cx="50" cy="50" r="15" fill="#ffffff"/>'
+            '</svg>'
+        )
+        eng = core.Engine()
+        eng.open(svg)
+        base_plan = eng.compute(core.Config(size_mm=100, fill_mode="none"))
+        for fmode in ("hatch", "cross", "concentric"):
+            cfg = core.Config(size_mm=100, fill_mode=fmode, fill_step_mm=1.5,
+                              fill_angle=45.0, fill_inset_mm=0.3)
+            plan = eng.compute(cfg)
+            self.assertGreater(plan.stats["ink_mm"], base_plan.stats["ink_mm"] * 1.5)
+            self.assertEqual(core.check_gcode(plan.gcode(), cfg), [])
+            self.assertEqual(core.check_gcode(plan.gcode(y_flip=True), cfg), [])
+        with self.assertRaises(core.PlotError):
+            core.Config(fill_mode="hatch", fill_step_mm=0.01).validate()
+        with self.assertRaises(core.PlotError):
+            core.Config(fill_mode="bad").validate()
+
 
 class UpdaterTests(unittest.TestCase):
     def test_version_comparison(self):

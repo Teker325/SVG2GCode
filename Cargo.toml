@@ -1,0 +1,38 @@
+[package]
+name = "svg2gcode"
+version = "2.0.0"
+edition = "2021"
+description = "Offline GUI and CLI converter from SVG/SVGZ to pen-plotter G-code"
+license = "MIT"
+repository = "https://github.com/Teker325/SVG2GCode"
+
+[lib]
+name = "svg2gcode_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "SVG2GCode"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+flate2 = "1.0"
+png = "0.17"
+rfd = "0.15"
+roxmltree = "0.20"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tiny-skia = "0.11"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+ureq = { version = "2.12", default-features = false, features = ["native-tls", "json"] }
+windows-sys = { version = "0.59", features = ["Win32_System_Console", "Win32_Foundation"] }
+
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+ureq = { version = "2.12", default-features = false, features = ["tls", "json"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

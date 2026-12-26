@@ -1,6 +1,6 @@
-# SVG2GCode 1.0.4 — SVG → G-code для плоттера с ручкой
+# SVG2GCode 2.0.0 — SVG → G-code для плоттера с ручкой (Rust)
 
-Локальное десктопное приложение (**Windows и Linux**, **GUI + CLI**) для преобразования векторных файлов **SVG / SVGZ** в готовый **G-code** для перьевого плоттера (GRBL / Z-ось).
+Быстрое автономное десктопное приложение на **чистом Rust** (**Windows и Linux**, **GUI + CLI**) для преобразования векторных файлов **SVG / SVGZ** в готовый **G-code** для перьевого плоттера (GRBL / Z-ось).
 
 ![Главное окно SVG2GCode](docs/screenshot.png)
 
@@ -8,23 +8,25 @@ English documentation: [README.md](README.md).
 
 ## Скачать
 
-Готовые сборки доступны на странице [Releases](https://github.com/Teker325/SVG2GCode/releases/latest):
+Готовые нативные сборки доступны на странице [Releases](https://github.com/Teker325/SVG2GCode/releases/latest):
 
 ### Windows (x64)
 
-- **`SVG2GCode-1.0.4-portable-win64.zip`** *(рекомендуется)* — распакуйте архив и запустите `SVG2GCode.exe` (папка `_internal` должна лежать рядом). Быстрый запуск, работает даже из папок только для чтения.
-- **`SVG2GCode-1.0.4-win64.exe`** — один исполняемый файл (распаковывает библиотеки в `%TEMP%` при запуске и удаляет их при выходе).
+- **`SVG2GCode-2.0.0-win64.exe`** *(рекомендуется)* — один нативный исполняемый файл на Rust (~6–8 МБ, мгновенный запуск без распаковки во временную папку `%TEMP%`).
+- **`SVG2GCode-2.0.0-portable-win64.zip`** — портативный ZIP-архив с `SVG2GCode.exe` и документацией.
 
 ### Linux (x86_64)
 
-- **`SVG2GCode-1.0.4-linux-x64.tar.gz`** — портативный архив для Linux; распакуйте и запустите `./run-svg2gcode.sh` (или `./SVG2GCode`).
-- **`SVG2GCode-1.0.4-x86_64.AppImage`** — однофайловый AppImage (`chmod +x SVG2GCode-1.0.4-x86_64.AppImage` и запуск).
-- **`SVG2GCode-1.0.4-amd64.deb`** — пакет для Debian / Ubuntu (`sudo apt install ./SVG2GCode-1.0.4-amd64.deb`; после установки доступен в меню приложений как **SVG2GCode** и в терминале командой `svg2gcode`).
+- **`SVG2GCode-2.0.0-linux-x64.tar.gz`** — портативный архив для Linux; распакуйте и запустите `./run-svg2gcode.sh` (или `./SVG2GCode`).
+- **`SVG2GCode-2.0.0-x86_64.AppImage`** — однофайловый AppImage (`chmod +x SVG2GCode-2.0.0-x86_64.AppImage` и запуск).
+- **`SVG2GCode-2.0.0-amd64.deb`** — пакет для Debian / Ubuntu (`sudo apt install ./SVG2GCode-2.0.0-amd64.deb`; после установки доступен в меню приложений как **SVG2GCode** и в терминале командой `svg2gcode`).
 
-Python, .NET и Inkscape не требуются. Приложение работает полностью офлайн.
+Python, .NET, WebView и Inkscape не требуются. Приложение работает полностью офлайн.
 
 ## Возможности
 
+- **Нативная архитектура на Rust (`eframe` / `egui` + `tiny-skia` + `roxmltree`):**
+  - Мгновенный старт, один компактный бинарник и многопоточный расчёт в фоне (скелетизация Чжан-Суэня и штриховка заливок работают в десятки раз быстрее Python/NumPy).
 - **Полная поддержка SVG / SVGZ:**
   - `<path>` (`M/L/H/V/C/S/Q/T/A/Z`, абсолютные и относительные команды, сжатые флаги дуг `0120` / `01-10`, точки `M x y Z` с `stroke-linecap="round|square"`)
   - `<rect>` (в т.ч. со скруглением), `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`
@@ -36,11 +38,11 @@ Python, .NET и Inkscape не требуются. Приложение рабо�
 - **Два режима векторизации:**
   - **Контур** — берёт векторные линии из SVG как есть, с опциональной **заливкой тёмных областей** тремя способами: **Штриховка зигзагом**, **Перекрёстная штриховка** и **Концентрическая («луковица»)** (настраиваются шаг, угол и отступ внутрь от контура, чтобы тонкие линии не затрагивались).
   - **Осевые линии** — растеризует чёрно-белую трассировку, строит скелет Чжан-Суэня до полной сходимости и сшивает граф в непрерывные штрихи.
-- **Интерактивный предпросмотр с зумом и панорамированием:**
-  - Чёткий векторный масштаб от **50 % до 2000 %** (кнопки `− / % / + / Вписать`, колесо мыши к курсору в Windows и Linux X11/Wayland, `Ctrl++` / `Ctrl+-` / `Ctrl+0`)
-  - Перетаскивание мышью, двойной клик для сброса к 100 %
+- **Интерактивный GPU-предпросмотр с зумом и панорамированием (60 FPS):**
+  - Прямой векторный масштаб от **50 % до 2000 %** (кнопки `− / % / + / Вписать`, колесо мыши к курсору, `Ctrl++` / `Ctrl+-` / `Ctrl+0`)
+  - Перетаскивание мышью, двойной клик для сброса к 100 %, перетаскивание SVG/SVGZ-файлов прямо в окно программы
   - Статистика: габарит, число штрихов и вершин, длина линии и переездов, оценка времени
-  - HiDPI-интерфейс (Per-Monitor v2 на Windows, Xft-масштабирование на Linux) с живым переключателем языка **RU / EN** (`--lang ru|en`, выбор сохраняется автоматически)
+  - Нативная поддержка HiDPI с живым переключателем языка **RU / EN** (`--lang ru|en`, выбор сохраняется автоматически)
 - **G-code и автопроверка:**
   - Пресеты поля (`203 × 282 мм`, `A4` книжная/альбомная или своё), масштаб без искажений, центрирование, поворот `0/90/180/270°`, упрощение RDP, фильтр мелких штрихов, жадная сортировка штрихов
   - Выгрузка в одной или сразу двух осях Y (`SVG: Y вниз` и `GRBL: Y вверх / _yflip.gcode`)
@@ -77,34 +79,31 @@ svg2gcode --cli рисунок.svg --out result.gcode --height 250 \
 
 Ключи: `--mode contour|centerline`, `--fill none|hatch|cross|concentric`, `--fill-step`, `--fill-angle`, `--fill-inset`, `--size N --size-mode long|height|width`, `--height N`, `--width N`, `--rotation 0|90|180|270`, `--page-w`, `--page-h`, `--eps`, `--min-len`, `--raster`, `--feed-xy`, `--feed-z`, `--pen-down`, `--pen-up`, `--return-home` / `--no-return-home`, `--y-flip`, `--also-yflip`, `--preview preview.png`, `--log file.log`.
 
-На Windows для синхронного ожидания завершения в PowerShell-скриптах используйте `Start-Process -Wait -PassThru`; на Linux бинарник выполняется синхронно.
+На Windows для синхронного ожидания завершения в PowerShell-скриптах используйте `Start-Process -Wait -PassThru` (бинарник собран без консольного окна); на Linux бинарник выполняется синхронно.
 
-## Запуск из исходников и сборка
+## Сборка из исходников
 
-Требования: **Python 3.12+** (с `tkinter` / `python3-tk`), `numpy`, `Pillow`.
+Требования: **Rust 1.80+** (`cargo` / `rustc`).
 
 ```bash
-pip install -r requirements.txt
-python3 run.py        # или ./run.sh на Linux
+cargo run --release
 ```
 
 Тесты:
 
 ```bash
-python3 -m unittest discover -s tests -v
+cargo test --release
 ```
 
-Сборка пакетов (нужен `pyinstaller`):
+Сборка релизных пакетов:
 
 ```powershell
 # Windows (PowerShell)
-pip install -r requirements-build.txt
 .\build.ps1
 ```
 
 ```bash
 # Linux (x86_64: portable .tar.gz, .deb и .AppImage)
-pip install -r requirements-build.txt
 chmod +x build-linux.sh
 ./build-linux.sh
 ```

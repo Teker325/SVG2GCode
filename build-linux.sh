@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds SVG2GCode for Linux x86_64:
-#   1. PyInstaller onedir bundle (release_linux/SVG2GCode-linux-x64)
+# Builds native Rust SVG2GCode for Linux x86_64:
+#   1. Release ELF binary via cargo build --release
 #   2. Portable tar.gz (SVG2GCode-<version>-linux-x64.tar.gz)
 #   3. Debian/Ubuntu package (installer/SVG2GCode-<version>-amd64.deb)
 #   4. AppImage (SVG2GCode-<version>-x86_64.AppImage) when appimagetool is available
@@ -9,57 +9,26 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
-PY=""
-for cand in "${SVG2GCODE_PYTHON:-}" "$ROOT/.venv/bin/python3" "$ROOT/.venv/bin/python" "$(dirname "$ROOT")/.venv/bin/python3"; do
-  if [[ -n "$cand" && -x "$cand" ]]; then
-    PY="$cand"
-    break
-  fi
-done
-if [[ -z "$PY" ]]; then
-  PY="$(command -v python3 || command -v python)"
+VERSION="$(awk -F'"' '/^version[[:space:]]*=[[:space:]]*"/ { print $2; exit }' Cargo.toml)"
+echo "==> Building SVG2GCode ${VERSION} (Rust) for Linux x86_64"
+
+echo "==> [1/4] Running cargo build --release"
+cargo build --release
+BIN="$ROOT/target/release/SVG2GCode"
+if [[ ! -x "$BIN" ]]; then
+  echo "ERROR: expected binary $BIN not found" >&2
+  exit 1
 fi
 
-export PYTHONIOENCODING="utf-8"
-VERSION="$("$PY" -c "import sys; sys.path.insert(0, '.'); from svg2gcode_app import __version__; print(__version__)")"
-echo "==> Building SVG2GCode ${VERSION} for Linux x86_64 using $PY"
-
-EXCLUDES=(
-  psutil yaml _yaml PySide6 shiboken6 pymupdf fitz
-  pyphen fontTools networkx onnxruntime webview pythonnet
-  clr_loader svgpathtools svgwrite booleanOperations ufoLib2
-  unittest doctest pdb pydoc xmlrpc ftplib
-  numpy.f2py numpy.testing numpy.polynomial
-)
-EXCLUDE_ARGS=()
-for mod in "${EXCLUDES[@]}"; do
-  EXCLUDE_ARGS+=(--exclude-module "$mod")
-done
-
-echo "==> [1/4] Running PyInstaller onedir build"
-rm -rf "$ROOT/release_linux" "$ROOT/build_linux" "$ROOT/_spec_linux"
-"$PY" -m PyInstaller --noconfirm --clean --onedir --windowed \
-  --name SVG2GCode \
-  --add-data "$ROOT/assets/app.png:assets" \
-  --add-data "$ROOT/assets/app.ico:assets" \
-  --hidden-import PIL._tkinter_finder \
-  --paths "$ROOT" \
-  "${EXCLUDE_ARGS[@]}" \
-  --distpath "$ROOT/release_linux" \
-  --workpath "$ROOT/build_linux" \
-  --specpath "$ROOT/_spec_linux" \
-  "$ROOT/run.py"
-
+rm -rf "$ROOT/release_linux" "$ROOT/build_linux"
 APP_DIR="$ROOT/release_linux/SVG2GCode-linux-x64"
-mv "$ROOT/release_linux/SVG2GCode" "$APP_DIR"
+mkdir -p "$APP_DIR" "$ROOT/build_linux"
+cp "$BIN" "$APP_DIR/SVG2GCode"
+chmod 0755 "$APP_DIR/SVG2GCode"
 
-cp "$ROOT/README.md" "$APP_DIR/README.md"
+[[ -f "$ROOT/README.md" ]] && cp "$ROOT/README.md" "$APP_DIR/README.md"
 [[ -f "$ROOT/README.ru.md" ]] && cp "$ROOT/README.ru.md" "$APP_DIR/README.ru.md"
 [[ -f "$ROOT/LICENSE" ]] && cp "$ROOT/LICENSE" "$APP_DIR/LICENSE"
-if [[ -d "$ROOT/docs" ]]; then
-  mkdir -p "$APP_DIR/docs"
-  cp -a "$ROOT/docs/." "$APP_DIR/docs/"
-fi
 
 cat > "$APP_DIR/run-svg2gcode.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -67,10 +36,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 exec "$HERE/SVG2GCode" "$@"
 EOF
-
-chmod -R a+rX "$APP_DIR"
-find "$APP_DIR" -type d -exec chmod 0755 {} +
-chmod 0755 "$APP_DIR/SVG2GCode" "$APP_DIR/run-svg2gcode.sh"
+chmod 0755 "$APP_DIR/run-svg2gcode.sh"
 
 echo "==> [2/4] Creating portable tar.gz archive"
 PORTABLE="$ROOT/SVG2GCode-${VERSION}-linux-x64.tar.gz"
@@ -121,11 +87,11 @@ Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_KB}
 Maintainer: Teker325 <https://github.com/Teker325/SVG2GCode>
-Depends: libc6, libx11-6, libxext6, libxrender1, libxss1, libxft2, libfontconfig1, libfreetype6
-Description: Offline GUI and CLI converter from SVG/SVGZ to pen-plotter G-code
- Desktop and command-line application that converts SVG and SVGZ vector drawings
- into validated pen-plotter G-code with contour and Zhang-Suen centerline modes,
- interactive vector zoom preview, rotation, scaling, and dual Y-axis export.
+Depends: libc6, libgcc-s1, libx11-6, libxcursor1, libxrandr2, libxi6, libgl1, libxkbcommon0, libfontconfig1
+Description: Native Rust GUI and CLI converter from SVG/SVGZ to pen-plotter G-code
+ Fast standalone Rust desktop and command-line application that converts SVG and
+ SVGZ vector drawings into validated pen-plotter G-code with contour, solid dark
+ fill (zig-zag hatch, cross-hatch, concentric), and Zhang-Suen centerline modes.
 EOF
 
   chmod -R a+rX "$DEB_STAGE"

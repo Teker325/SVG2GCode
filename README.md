@@ -110,3 +110,12 @@ chmod +x build-linux.sh
 ## License
 
 [MIT](LICENSE)
+
+## Disclaimer
+
+This software is provided strictly for lawful personal, creative, educational,
+and technical use (such as artwork, technical drawings, calligraphy, and
+pen-plotter output). The author does not endorse and is not responsible for any
+unlawful use of the software or its output (including document forgery or
+unauthorized commercial activity). Users are solely responsible for complying
+with all applicable laws and third-party rights.
